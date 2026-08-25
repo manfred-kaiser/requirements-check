@@ -456,21 +456,19 @@ class Analyzer:
         self.extras = extras or []
 
     def _load_constraints(self) -> dict[str, SpecifierSet]:
+        # No implicit sibling-file discovery (no scanning the directory for
+        # a same-named `.in` file or a neighboring `pyproject.toml`) --
+        # matches pip's own `-c`/`--constraint`, which is always named
+        # explicitly and never guessed. The one exception isn't a guess at a
+        # *different* file: a pyproject.toml given directly as FILE is
+        # itself the constraints source, its own declared ranges cap its
+        # own suggested updates.
         if self.constraints_path:
             path = Path(self.constraints_path)
         elif is_pyproject_toml(self.requirements_path):
-            # A pyproject.toml given directly is itself the constraints
-            # source: its declared ranges cap its own suggested updates.
             path = Path(self.requirements_path)
         else:
-            # Prefer a sibling `.in` source (the more specific, deliberate
-            # signal) over a sibling pyproject.toml if both happen to exist.
-            in_path = Path(self.requirements_path).with_suffix(".in")
-            path = (
-                in_path
-                if in_path.exists()
-                else Path(self.requirements_path).parent / "pyproject.toml"
-            )
+            return {}
         if not path.exists():
             return {}
         return parse_constraints(path)

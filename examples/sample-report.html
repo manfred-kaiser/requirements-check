@@ -12,47 +12,48 @@ body {
 </head>
 <body>
     <pre style="font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><code style="font-family:inherit"><span style="font-style: italic">                                                   requirements-check                                                   </span>
-┏━━━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃<span style="font-weight: bold"> Package      </span>┃<span style="font-weight: bold"> Pinned    </span>┃<span style="font-weight: bold"> Patch </span>┃<span style="font-weight: bold"> Minor  </span>┃<span style="font-weight: bold"> Major </span>┃<span style="font-weight: bold"> Note                                   </span>┃<span style="font-weight: bold"> Vulnerabilities         </span>┃
-┡━━━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ aiohttp      │ 3.9.5     │ -     │ 3.14.2 │ -     │ <span style="color: #808000; text-decoration-color: #808000">capped by constraint &lt;3.10 (max: </span>      │ <span style="color: #800000; text-decoration-color: #800000">31 known</span> <span style="color: #808000; text-decoration-color: #808000">(minor needed)</span> │
-│              │           │       │        │       │ <span style="color: #808000; text-decoration-color: #808000">3.9.5)</span>                                 │                         │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ aiosignal    │ 1.4.0     │ -     │ -      │ -     │ -                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ attrs        │ 26.1.0    │ -     │ -      │ -     │ -                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ certifi      │ 2026.6.17 │ -     │ -      │ -     │ -                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ chardet      │ 4.0.0     │ -     │ -      │ 7.4.3 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ click        │ 7.1.2     │ -     │ -      │ 8.4.2 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                      │ <span style="color: #800000; text-decoration-color: #800000">1 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ flask        │ 1.1.4     │ -     │ -      │ 3.1.3 │ <span style="color: #800000; text-decoration-color: #800000">capped by constraint &lt;2.0 (max: 1.1.4)</span> │ <span style="color: #800000; text-decoration-color: #800000">2 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ frozenlist   │ 1.8.0     │ -     │ -      │ -     │ -                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ idna         │ 2.10      │ -     │ -      │ 3.18  │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                      │ <span style="color: #800000; text-decoration-color: #800000">2 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ itsdangerous │ 1.1.0     │ -     │ -      │ 2.2.0 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ jinja2       │ 2.11.3    │ -     │ -      │ 3.1.6 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                      │ <span style="color: #800000; text-decoration-color: #800000">4 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ markupsafe   │ 3.0.3     │ -     │ -      │ -     │ -                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ multidict    │ 6.7.1     │ -     │ -      │ -     │ -                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ propcache    │ 0.5.2     │ -     │ -      │ -     │ -                                      │ -                       │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ requests     │ 2.25.1    │ -     │ 2.34.2 │ -     │ <span style="color: #808000; text-decoration-color: #808000">capped by constraint &lt;2.26 (max: </span>      │ <span style="color: #800000; text-decoration-color: #800000">4 known</span> <span style="color: #808000; text-decoration-color: #808000">(minor needed)</span>  │
-│              │           │       │        │       │ <span style="color: #808000; text-decoration-color: #808000">2.25.1)</span>                                │                         │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ urllib3      │ 1.26.20   │ -     │ -      │ 2.7.0 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                      │ <span style="color: #800000; text-decoration-color: #800000">5 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ werkzeug     │ 1.0.1     │ -     │ -      │ 3.1.8 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                      │ <span style="color: #800000; text-decoration-color: #800000">9 known</span> <span style="color: #800000; text-decoration-color: #800000">(no fix yet)</span>    │
-├──────────────┼───────────┼───────┼────────┼───────┼────────────────────────────────────────┼─────────────────────────┤
-│ yarl         │ 1.24.5    │ -     │ -      │ -     │ -                                      │ -                       │
-└──────────────┴───────────┴───────┴────────┴───────┴────────────────────────────────────────┴─────────────────────────┘
+┏━━━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃<span style="font-weight: bold"> Package      </span>┃<span style="font-weight: bold"> Pinned    </span>┃<span style="font-weight: bold"> Patch </span>┃<span style="font-weight: bold"> Minor     </span>┃<span style="font-weight: bold"> Major </span>┃<span style="font-weight: bold"> Note                                </span>┃<span style="font-weight: bold"> Vulnerabilities         </span>┃
+┡━━━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ aiohttp      │ 3.9.5     │ -     │ 3.14.3    │ -     │ <span style="color: #808000; text-decoration-color: #808000">capped by constraint &lt;3.10 (max: </span>   │ <span style="color: #800000; text-decoration-color: #800000">34 known</span> <span style="color: #808000; text-decoration-color: #808000">(minor needed)</span> │
+│              │           │       │           │       │ <span style="color: #808000; text-decoration-color: #808000">3.9.5)</span>                              │                         │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ aiosignal    │ 1.4.0     │ -     │ -         │ -     │ -                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ attrs        │ 26.1.0    │ -     │ -         │ -     │ -                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ certifi      │ 2026.6.17 │ -     │ 2026.7.22 │ -     │ <span style="color: #808000; text-decoration-color: #808000">-</span>                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ chardet      │ 4.0.0     │ -     │ -         │ 7.6.0 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ click        │ 7.1.2     │ -     │ -         │ 8.4.2 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                   │ <span style="color: #800000; text-decoration-color: #800000">1 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ flask        │ 1.1.4     │ -     │ -         │ 3.1.3 │ <span style="color: #800000; text-decoration-color: #800000">capped by constraint &lt;2.0 (max: </span>    │ <span style="color: #800000; text-decoration-color: #800000">2 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
+│              │           │       │           │       │ <span style="color: #800000; text-decoration-color: #800000">1.1.4)</span>                              │                         │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ frozenlist   │ 1.8.0     │ -     │ -         │ -     │ -                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ idna         │ 2.10      │ -     │ -         │ 3.19  │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                   │ <span style="color: #800000; text-decoration-color: #800000">2 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ itsdangerous │ 1.1.0     │ -     │ -         │ 2.2.0 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ jinja2       │ 2.11.3    │ -     │ -         │ 3.1.6 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                   │ <span style="color: #800000; text-decoration-color: #800000">4 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ markupsafe   │ 3.0.3     │ -     │ -         │ -     │ -                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ multidict    │ 6.7.1     │ -     │ -         │ -     │ -                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ propcache    │ 0.5.2     │ -     │ -         │ -     │ -                                   │ -                       │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ requests     │ 2.25.1    │ -     │ 2.34.2    │ -     │ <span style="color: #808000; text-decoration-color: #808000">capped by constraint &lt;2.26 (max: </span>   │ <span style="color: #800000; text-decoration-color: #800000">4 known</span> <span style="color: #808000; text-decoration-color: #808000">(minor needed)</span>  │
+│              │           │       │           │       │ <span style="color: #808000; text-decoration-color: #808000">2.25.1)</span>                             │                         │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ urllib3      │ 1.26.20   │ -     │ -         │ 2.7.0 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                   │ <span style="color: #800000; text-decoration-color: #800000">5 known</span> <span style="color: #800000; text-decoration-color: #800000">(major needed)</span>  │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ werkzeug     │ 1.0.1     │ -     │ -         │ 3.1.8 │ <span style="color: #800000; text-decoration-color: #800000">-</span>                                   │ <span style="color: #800000; text-decoration-color: #800000">9 known</span> <span style="color: #800000; text-decoration-color: #800000">(no fix yet)</span>    │
+├──────────────┼───────────┼───────┼───────────┼───────┼─────────────────────────────────────┼─────────────────────────┤
+│ yarl         │ 1.24.5    │ -     │ -         │ -     │ -                                   │ -                       │
+└──────────────┴───────────┴───────┴───────────┴───────┴─────────────────────────────────────┴─────────────────────────┘
 <span style="font-style: italic">                                                 Vulnerability details                                                  </span>
 ┏━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┓
 ┃<span style="font-weight: bold"> Package  </span>┃<span style="font-weight: bold"> ID                  </span>┃<span style="font-weight: bold"> Severity            </span>┃<span style="font-weight: bold"> Fix                </span>┃<span style="font-weight: bold"> Summary             </span>┃<span style="font-weight: bold"> Aliases            </span>┃
@@ -153,6 +154,14 @@ body {
 │          │                     │                     │ (3.13.4)           │ duplicate Host      │ PYSEC-2026-2103    │
 │          │                     │                     │                    │ headers             │                    │
 ├──────────┼─────────────────────┼─────────────────────┼────────────────────┼─────────────────────┼────────────────────┤
+│ aiohttp  │ GHSA-cq5v-8q36-5273 │ CVSS:4.0/AV:N/AC:L… │ <span style="color: #808000; text-decoration-color: #808000">minor needed</span>       │ AIOHTTP:            │ CVE-2026-69244,    │
+│          │                     │                     │ (3.14.3)           │ Out-of-bounds heap  │ PYSEC-2026-3545    │
+│          │                     │                     │                    │ read in C HTTP      │                    │
+│          │                     │                     │                    │ response parser     │                    │
+│          │                     │                     │                    │ error path          │                    │
+│          │                     │                     │                    │ (malformed chunked  │                    │
+│          │                     │                     │                    │ response)           │                    │
+├──────────┼─────────────────────┼─────────────────────┼────────────────────┼─────────────────────┼────────────────────┤
 │ aiohttp  │ GHSA-fh55-r93g-j68g │ CVSS:4.0/AV:N/AC:L… │ <span style="color: #808000; text-decoration-color: #808000">minor needed</span>       │ AIOHTTP Vulnerable  │ CVE-2025-69230,    │
 │          │                     │                     │ (3.13.3)           │ to Cookie Parser    │ PYSEC-2026-1105    │
 │          │                     │                     │                    │ Warning Storm       │                    │
@@ -201,6 +210,17 @@ body {
 │ aiohttp  │ GHSA-m6qw-4cw2-hm4m │ CVSS:4.0/AV:N/AC:L… │ <span style="color: #808000; text-decoration-color: #808000">minor needed</span>       │ aiohttp: CRLF       │ CVE-2026-50269,    │
 │          │                     │                     │ (3.14.0)           │ injection in        │ PYSEC-2026-2106    │
 │          │                     │                     │                    │ multipart headers   │                    │
+├──────────┼─────────────────────┼─────────────────────┼────────────────────┼─────────────────────┼────────────────────┤
+│ aiohttp  │ GHSA-mfx4-hv73-q22v │ CVSS:4.0/AV:N/AC:H… │ <span style="color: #808000; text-decoration-color: #808000">minor needed</span>       │ AIOHTTP: HTTP       │ CVE-2026-69243,    │
+│          │                     │                     │ (3.14.2)           │ request smuggling   │ PYSEC-2026-3546    │
+│          │                     │                     │                    │ via WebSocket       │                    │
+│          │                     │                     │                    │ upgrade             │                    │
+├──────────┼─────────────────────┼─────────────────────┼────────────────────┼─────────────────────┼────────────────────┤
+│ aiohttp  │ GHSA-mq44-7p77-q5h7 │ CVSS:4.0/AV:N/AC:L… │ <span style="color: #808000; text-decoration-color: #808000">minor needed</span>       │ AIOHTTP: WebSocket  │ CVE-2026-59881,    │
+│          │                     │                     │ (3.14.2)           │ client accepts      │ PYSEC-2026-3547    │
+│          │                     │                     │                    │ compressed frames   │                    │
+│          │                     │                     │                    │ without negotiated  │                    │
+│          │                     │                     │                    │ permessage-deflate  │                    │
 ├──────────┼─────────────────────┼─────────────────────┼────────────────────┼─────────────────────┼────────────────────┤
 │ aiohttp  │ GHSA-mqqc-3gqh-h2x8 │ CVSS:4.0/AV:N/AC:L… │ <span style="color: #808000; text-decoration-color: #808000">minor needed</span>       │ AIOHTTP has unicode │ CVE-2025-69225,    │
 │          │                     │                     │ (3.13.3)           │ match groups in     │ PYSEC-2026-1109    │

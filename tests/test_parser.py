@@ -105,18 +105,37 @@ def test_parse_constraints_captures_version_ranges(tmp_path):
     assert "click" in constraints
 
 
-def test_parse_constraints_skips_unparsable_lines(tmp_path):
+def test_parse_constraints_raises_on_an_illegitimate_line(tmp_path):
+    # Constraints files follow the same requirements-file grammar as any
+    # other requirements.txt (pip's own docs: their "syntax and contents is
+    # a subset of Requirements Files") -- genuinely unparseable content is
+    # a hard error here too, not silently dropped.
     path = tmp_path / "requirements.in"
     path.write_text("not a valid requirement !!!\nbar<2.0\n")
 
-    constraints = parse_constraints(path)
+    with pytest.raises(RequirementsFileError) as exc_info:
+        parse_constraints(path)
 
-    assert "bar" in constraints
+    assert "not a valid requirement !!!" in str(exc_info.value)
 
 
 def test_parse_constraints_skips_urls_and_options(tmp_path):
     path = tmp_path / "requirements.in"
     path.write_text("-r base.in\nfoo @ https://example.com/foo.whl\nbar<2.0\n")
+
+    constraints = parse_constraints(path)
+
+    assert "foo" not in constraints
+    assert "bar" in constraints
+
+
+def test_parse_constraints_skips_a_bare_archive_url_without_a_name(tmp_path):
+    # A bare (non-wheel) archive URL is legitimate requirements-file syntax
+    # (parse_requirements() accepts it, unsupported/no pinned version) but
+    # isn't a valid PEP 508 string on its own -- _constraints_from_requirement_strings()
+    # re-parses every candidate string and must tolerate that failure too.
+    path = tmp_path / "requirements.in"
+    path.write_text("https://example.com/archives/foo-1.0.0.tar.gz\nbar<2.0\n")
 
     constraints = parse_constraints(path)
 
@@ -806,6 +825,32 @@ def test_parse_pyproject_toml_resolves_dynamic_dependencies_via_hatch_requiremen
     by_name = {dep.name: dep for dep in deps}
     assert by_name["foo"].pinned_version is None
     assert by_name["bar"].pinned_version == "2.0.0"
+
+
+def test_parse_pyproject_toml_raises_on_a_dynamic_file_that_is_not_a_requirements_file(
+    tmp_path,
+):
+    # A hatch-requirements-txt-hook file gets the same strict treatment as
+    # FILE itself -- it *is* the primary dependency list, just referenced
+    # indirectly. Regression test: this previously came back as a full
+    # table of `unsupported` rows instead of raising.
+    (tmp_path / "reqs.txt").write_text("This is not a requirements file at all.\n")
+    path = _write_pyproject(
+        tmp_path,
+        """
+        [project]
+        name = "example"
+        dynamic = ["dependencies"]
+
+        [tool.hatch.metadata.hooks.requirements_txt]
+        files = ["reqs.txt"]
+        """,
+    )
+
+    with pytest.raises(RequirementsFileError) as exc_info:
+        parse_pyproject_toml(path)
+
+    assert "This is not a requirements file at all." in str(exc_info.value)
 
 
 def test_parse_pyproject_toml_raises_when_dynamic_and_no_hook_files_configured(

@@ -218,6 +218,19 @@
               }
             },
             {
+              "id": "GHSA-cq5v-8q36-5273",
+              "shortDescription": {
+                "text": "AIOHTTP: Out-of-bounds heap read in C HTTP response parser error path (malformed chunked response)"
+              },
+              "helpUri": "https://osv.dev/vulnerability/GHSA-cq5v-8q36-5273",
+              "properties": {
+                "aliases": [
+                  "CVE-2026-69244",
+                  "PYSEC-2026-3545"
+                ]
+              }
+            },
+            {
               "id": "GHSA-fh55-r93g-j68g",
               "shortDescription": {
                 "text": "AIOHTTP Vulnerable to Cookie Parser Warning Storm"
@@ -344,6 +357,32 @@
                 "aliases": [
                   "CVE-2026-50269",
                   "PYSEC-2026-2106"
+                ]
+              }
+            },
+            {
+              "id": "GHSA-mfx4-hv73-q22v",
+              "shortDescription": {
+                "text": "AIOHTTP: HTTP request smuggling via WebSocket upgrade"
+              },
+              "helpUri": "https://osv.dev/vulnerability/GHSA-mfx4-hv73-q22v",
+              "properties": {
+                "aliases": [
+                  "CVE-2026-69243",
+                  "PYSEC-2026-3546"
+                ]
+              }
+            },
+            {
+              "id": "GHSA-mq44-7p77-q5h7",
+              "shortDescription": {
+                "text": "AIOHTTP: WebSocket client accepts compressed frames without negotiated permessage-deflate"
+              },
+              "helpUri": "https://osv.dev/vulnerability/GHSA-mq44-7p77-q5h7",
+              "properties": {
+                "aliases": [
+                  "CVE-2026-59881",
+                  "PYSEC-2026-3547"
                 ]
               }
             },
@@ -1071,6 +1110,25 @@
           ]
         },
         {
+          "ruleId": "GHSA-cq5v-8q36-5273",
+          "level": "warning",
+          "message": {
+            "text": "aiohttp 3.9.5: AIOHTTP: Out-of-bounds heap read in C HTTP response parser error path (malformed chunked response) (fixed in 3.14.3)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/requirements.txt"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ]
+        },
+        {
           "ruleId": "GHSA-fh55-r93g-j68g",
           "level": "warning",
           "message": {
@@ -1246,6 +1304,44 @@
           "level": "warning",
           "message": {
             "text": "aiohttp 3.9.5: aiohttp: CRLF injection in multipart headers (fixed in 3.14.0)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/requirements.txt"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "GHSA-mfx4-hv73-q22v",
+          "level": "warning",
+          "message": {
+            "text": "aiohttp 3.9.5: AIOHTTP: HTTP request smuggling via WebSocket upgrade (fixed in 3.14.2)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/requirements.txt"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "GHSA-mq44-7p77-q5h7",
+          "level": "warning",
+          "message": {
+            "text": "aiohttp 3.9.5: AIOHTTP: WebSocket client accepts compressed frames without negotiated permessage-deflate (fixed in 3.14.2)"
           },
           "locations": [
             {

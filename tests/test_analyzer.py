@@ -340,10 +340,10 @@ async def test_analyze_ignores_dependency_only_declared_for_other_python_version
     assert result.missing_transitive_dependencies == []
 
 
-async def test_analyze_cross_checks_against_auto_detected_constraints_file(
-    tmp_path,
-    httpx_mock,
-):
+async def test_analyze_does_not_auto_detect_a_sibling_in_file(tmp_path, httpx_mock):
+    # No implicit directory scanning for a same-named `.in` file, matching
+    # pip's own `-c`/`--constraint`, which is always named explicitly and
+    # never guessed -- see _load_constraints()'s comment for the rationale.
     path = _write(tmp_path, "foo==1.0.0\n")
     (tmp_path / "requirements.in").write_text("foo<1.5\n")
 
@@ -361,12 +361,11 @@ async def test_analyze_cross_checks_against_auto_detected_constraints_file(
     result = await Analyzer(path).analyze()
     dep = result.dependencies[0]
 
-    assert dep.constraint == "<1.5"
-    assert dep.best_within_constraint == "1.2.0"
-    assert dep.latest_major == "2.0.0"
+    assert dep.constraint is None
+    assert dep.best_within_constraint is None
 
 
-async def test_analyze_cross_checks_against_auto_detected_sibling_pyproject_toml(
+async def test_analyze_does_not_auto_detect_a_sibling_pyproject_toml(
     tmp_path,
     httpx_mock,
 ):
@@ -389,36 +388,7 @@ async def test_analyze_cross_checks_against_auto_detected_sibling_pyproject_toml
     result = await Analyzer(path).analyze()
     dep = result.dependencies[0]
 
-    assert dep.constraint == "<1.5"
-    assert dep.best_within_constraint == "1.2.0"
-    assert dep.latest_major == "2.0.0"
-
-
-async def test_analyze_prefers_sibling_in_file_over_sibling_pyproject_toml(
-    tmp_path,
-    httpx_mock,
-):
-    path = _write(tmp_path, "foo==1.0.0\n")
-    (tmp_path / "requirements.in").write_text("foo<1.5\n")
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "example"\ndependencies = ["foo<1.9"]\n',
-    )
-
-    _mock_pypi(
-        httpx_mock,
-        "foo",
-        {"releases": _releases("1.0.0", "1.2.0", "2.0.0")},
-        pinned_version="1.0.0",
-    )
-    httpx_mock.add_response(
-        url="https://api.osv.dev/v1/querybatch",
-        json={"results": [{"vulns": []}]},
-    )
-
-    result = await Analyzer(path).analyze()
-    dep = result.dependencies[0]
-
-    assert dep.constraint == "<1.5"
+    assert dep.constraint is None
 
 
 async def test_analyze_uses_explicit_constraints_path(tmp_path, httpx_mock):
@@ -442,6 +412,32 @@ async def test_analyze_uses_explicit_constraints_path(tmp_path, httpx_mock):
 
     assert dep.constraint == "<1.5"
     assert dep.best_within_constraint == "1.2.0"
+
+
+async def test_analyze_ignores_an_explicit_constraints_path_that_does_not_exist(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": _releases("1.0.0")},
+        pinned_version="1.0.0",
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+
+    result = await Analyzer(
+        path,
+        constraints_path=tmp_path / "does-not-exist.in",
+    ).analyze()
+    dep = result.dependencies[0]
+
+    assert dep.constraint is None
 
 
 async def test_analyze_suggests_latest_for_unpinned_dependency(tmp_path, httpx_mock):

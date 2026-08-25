@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:a1467223-365c-4fdf-b630-a49f95f87338",
+  "serialNumber": "urn:uuid:4273aa1b-0449-4f5b-880f-c9590dae7e2d",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-07-21T11:33:23.282916+00:00",
+    "timestamp": "2026-08-25T13:12:44.513110+00:00",
     "tools": {
       "components": [
         {
@@ -849,6 +849,43 @@
       ]
     },
     {
+      "id": "GHSA-cq5v-8q36-5273",
+      "source": {
+        "name": "OSV",
+        "url": "https://osv.dev/vulnerability/GHSA-cq5v-8q36-5273"
+      },
+      "description": "AIOHTTP: Out-of-bounds heap read in C HTTP response parser error path (malformed chunked response)",
+      "affects": [
+        {
+          "ref": "pkg:pypi/aiohttp@3.9.5"
+        }
+      ],
+      "references": [
+        {
+          "id": "CVE-2026-69244",
+          "source": {
+            "name": "OSV"
+          }
+        },
+        {
+          "id": "PYSEC-2026-3545",
+          "source": {
+            "name": "OSV"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "requirements-check:osv_severity",
+          "value": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"
+        },
+        {
+          "name": "requirements-check:fixed_version",
+          "value": "3.14.3"
+        }
+      ]
+    },
+    {
       "id": "GHSA-fh55-r93g-j68g",
       "source": {
         "name": "OSV",
@@ -1215,6 +1252,80 @@
         {
           "name": "requirements-check:fixed_version",
           "value": "3.14.0"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-mfx4-hv73-q22v",
+      "source": {
+        "name": "OSV",
+        "url": "https://osv.dev/vulnerability/GHSA-mfx4-hv73-q22v"
+      },
+      "description": "AIOHTTP: HTTP request smuggling via WebSocket upgrade",
+      "affects": [
+        {
+          "ref": "pkg:pypi/aiohttp@3.9.5"
+        }
+      ],
+      "references": [
+        {
+          "id": "CVE-2026-69243",
+          "source": {
+            "name": "OSV"
+          }
+        },
+        {
+          "id": "PYSEC-2026-3546",
+          "source": {
+            "name": "OSV"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "requirements-check:osv_severity",
+          "value": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"
+        },
+        {
+          "name": "requirements-check:fixed_version",
+          "value": "3.14.2"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-mq44-7p77-q5h7",
+      "source": {
+        "name": "OSV",
+        "url": "https://osv.dev/vulnerability/GHSA-mq44-7p77-q5h7"
+      },
+      "description": "AIOHTTP: WebSocket client accepts compressed frames without negotiated permessage-deflate",
+      "affects": [
+        {
+          "ref": "pkg:pypi/aiohttp@3.9.5"
+        }
+      ],
+      "references": [
+        {
+          "id": "CVE-2026-59881",
+          "source": {
+            "name": "OSV"
+          }
+        },
+        {
+          "id": "PYSEC-2026-3547",
+          "source": {
+            "name": "OSV"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "requirements-check:osv_severity",
+          "value": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"
+        },
+        {
+          "name": "requirements-check:fixed_version",
+          "value": "3.14.2"
         }
       ]
     },

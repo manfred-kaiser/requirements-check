@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: `--constraints` is no longer auto-detected from a sibling
+  `.in` file or a neighboring `pyproject.toml`.** It must now be given
+  explicitly, matching pip's own `-c`/`--constraint`, which is never
+  guessed either — pip's own constraints-file docs describe them as
+  requirements files whose "syntax and contents is a subset of Requirements
+  Files", not an auto-discovered convenience. The one exception isn't a
+  guess at a *different* file: `pyproject.toml` given directly as `FILE` is
+  still automatically its own constraints source (its own declared ranges
+  are already right there). Without `--constraints`, a `requirements.txt`
+  now simply gets no constraint cross-check, rather than silently picking
+  up whatever `.in`/`pyproject.toml` happens to sit in the same directory
+  — which could be unrelated to the file actually being checked.
+- **`_requirement_lines_from_file()` (backing `--constraints` and a
+  `hatch-requirements-txt`-hook dynamic `pyproject.toml` extra) now goes
+  through the same strict `parse_requirements()` every other
+  `requirements.txt` input does**, instead of its own separate, silently
+  tolerant line reader. Concretely: a referenced file that isn't a
+  legitimate requirements.txt now raises `RequirementsFileError` here too
+  — previously, `requirements-check pyproject.toml --extra NAME` against a
+  garbled `hatch-requirements-txt`-referenced file came back as a full
+  table of `unsupported` rows with exit code 0, the exact same silent
+  failure already fixed for `FILE` directly. A `--constraints`/`.in` file
+  gets the identical treatment now too, matching pip's own documented
+  constraints-file semantics (see above) rather than a separate, more
+  lenient invented format.
+
 ### Added
 
 - **`pylock.toml` support**: reads a [PEP 751](https://peps.python.org/pep-0751/)

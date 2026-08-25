@@ -71,7 +71,7 @@ requirements-check [FILE] [OPTIONS]
 | `--list-vulnerabilities`     | List each known vulnerability individually instead of just a count                    |
 | `--no-security`               | Skip the OSV.dev vulnerability check                                                  |
 | `--no-transitive-check`        | Skip warning about dependencies declared by your pinned packages that aren't listed in this file |
-| `--constraints PATH`          | Loose, unresolved requirements source (a pip-compile `.in` file, or a `pyproject.toml`) to cross-check suggestions against; auto-detected as `FILE` with a `.in` extension, or as `FILE` itself when `FILE` is a `pyproject.toml`, if not given |
+| `--constraints PATH`          | Loose, unresolved requirements source (a pip-compile `.in` file, or a `pyproject.toml`) to cross-check suggestions against — always explicit, like pip's own `-c`/`--constraint`; not given at all means no cross-check, except when `FILE` is itself a `pyproject.toml`, which is then automatically its own constraints source |
 | `--extra NAME`                | Also check a `[project.optional-dependencies]` extra from a `pyproject.toml` `FILE` (repeatable) |
 | `--fail-on-vulnerability`     | Exit with status 1 if a known vulnerability is found (for CI)                         |
 | `--python-version VERSION`    | Target Python version (e.g. `3.11`) for `requires-python` compatibility filtering; defaults to the running interpreter |
@@ -106,7 +106,7 @@ requirements-check --fail-on-vulnerability
 # Behind a corporate TLS-intercepting proxy
 requirements-check --proxy http://proxy.example.com:3128 --ca-bundle /etc/ssl/ca-bundle.pem
 
-# Cross-check against an explicit pip-compile source (auto-detected if named requirements.in)
+# Cross-check against a pip-compile source (always explicit, like pip's own -c)
 requirements-check requirements.txt --constraints requirements.in
 
 # Check a pyproject.toml directly, or cross-check a lock file against it
@@ -188,7 +188,7 @@ Unlike a `requirements.txt`, `[project.dependencies]` entries are usually abstra
 requirements-check requirements.txt --constraints pyproject.toml
 ```
 
-This is auto-detected too — a `pyproject.toml` sitting next to `requirements.txt` is picked up automatically, no `--constraints` needed, the same way a sibling `.in` file already is (`.in` wins if both are present). When `pyproject.toml` is given directly as `FILE` instead, it's automatically used as its own constraints source — so a bounded range like `flask<3.0` still shows a `capped by constraint` note if PyPI's true latest exceeds it.
+`--constraints` is always explicit — no directory scanning for a same-named `.in` file or a neighboring `pyproject.toml`, matching pip's own `-c`/`--constraint`, which is never guessed either. The one exception isn't a guess at a *different* file: when `pyproject.toml` is given directly as `FILE`, it's automatically used as its own constraints source (its own declared ranges, already right there) — so a bounded range like `flask<3.0` still shows a `capped by constraint` note if PyPI's true latest exceeds it.
 
 **Dynamic dependencies.** Some projects compute `dependencies` via a build-backend hook instead of listing them statically (`dynamic = ["dependencies"]`) — commonly via the [`hatch-requirements-txt`](https://github.com/repo-helper/hatch-requirements-txt) plugin, which points at an external requirements file via `[tool.hatch.metadata.hooks.requirements_txt]`. `requirements-check` recognizes that specific, well-documented convention and reads the referenced file(s) instead — without running hatch or any build hooks. Any other dynamic-dependency mechanism (a custom hook, `setuptools`' own dynamic tables, etc.) can't be resolved statically and produces a clear error instead of silently reporting zero dependencies.
 
@@ -225,7 +225,7 @@ Renders the same table(s) as the terminal output (plus the vulnerability details
 Full example: [`examples/sample-report.html`](examples/sample-report.html) — download it (or clone the repo) and open it locally; GitHub's file viewer shows HTML as source rather than rendering it. It was generated from [`examples/requirements.txt`](examples/requirements.txt) via:
 
 ```sh
-requirements-check examples/requirements.txt --html --output examples/sample-report.html --list-vulnerabilities
+requirements-check examples/requirements.txt --constraints examples/requirements.in --html --output examples/sample-report.html --list-vulnerabilities
 ```
 
 A plain, non-HTML JSON equivalent is at [`examples/sample-report.json`](examples/sample-report.json) for comparison.
@@ -384,7 +384,7 @@ To help catch it when you forget: `requirements-check` fetches each pinned packa
 
 Disable with `--no-transitive-check`. This is a heuristic based on declared metadata, not a real resolver — it can miss or over-flag edge cases (optional/platform-specific dependencies in particular).
 
-**Constraints.** If you *do* use pip-compile, its `.in` source has your actual version ceilings (e.g. `flask<2.0`), while the compiled `requirements.txt` only has the single resolved pin. `requirements-check` cross-checks against that `.in` file (or a [`pyproject.toml`](#pyprojecttoml)) when present — auto-detected next to your requirements file (same name with a `.in` extension, or a sibling `pyproject.toml`), or given explicitly via `--constraints PATH`. If the true latest release on PyPI is blocked by your own constraint, the `Note` column says so instead of just suggesting an update `pip-compile --upgrade` can't actually deliver until you edit `requirements.in` yourself:
+**Constraints.** If you *do* use pip-compile, its `.in` source has your actual version ceilings (e.g. `flask<2.0`), while the compiled `requirements.txt` only has the single resolved pin. `requirements-check` cross-checks against that `.in` file (or a [`pyproject.toml`](#pyprojecttoml)) when given explicitly via `--constraints PATH` — always explicit, like pip's own `-c`/`--constraint`, never guessed from a sibling file. If the true latest release on PyPI is blocked by your own constraint, the `Note` column says so instead of just suggesting an update `pip-compile --upgrade` can't actually deliver until you edit `requirements.in` yourself:
 
 ```
 Note: capped by constraint <2.0 (max: 1.1.4)

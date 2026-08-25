@@ -275,13 +275,17 @@ def is_pyproject_toml(path: str | Path) -> bool:
 
 
 def _requirement_lines_from_file(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8")
-    lines = []
-    for _line_number, joined in _join_continuation_lines(text):
-        if not joined or joined.startswith("-"):
-            continue
-        lines.append(_strip_requirement_options(joined))
-    return lines
+    """Read the plain requirement strings a requirements.txt-shaped file declares.
+
+    Delegates to the same strict `parse_requirements()` every other
+    requirements.txt input goes through -- pip's own constraints-file docs
+    describe a constraints file's "syntax and contents [as] a subset of
+    Requirements Files", not a separate, more lenient format, so a
+    referenced `.in`/constraints/dynamic-extra file that isn't a legitimate
+    requirements.txt raises `RequirementsFileError` here too, same as
+    checking it directly as `FILE`.
+    """
+    return [dep.raw_line for dep in parse_requirements(path)]
 
 
 def _hatch_requirements_txt_hook_config(

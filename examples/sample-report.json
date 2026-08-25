@@ -6,10 +6,14 @@
       "line_number": 7,
       "license": "Apache 2",
       "latest_patch": null,
-      "latest_minor": "3.14.2",
-      "latest_major": "3.14.2",
+      "latest_minor": "3.14.3",
+      "latest_major": "3.14.3",
       "constraint": "<3.10",
       "best_within_constraint": "3.9.5",
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "minor",
       "vulnerabilities": [
         {
@@ -189,6 +193,17 @@
           "fix_level": "minor"
         },
         {
+          "id": "GHSA-cq5v-8q36-5273",
+          "summary": "AIOHTTP: Out-of-bounds heap read in C HTTP response parser error path (malformed chunked response)",
+          "severity": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+          "aliases": [
+            "CVE-2026-69244",
+            "PYSEC-2026-3545"
+          ],
+          "fixed_version": "3.14.3",
+          "fix_level": "minor"
+        },
+        {
           "id": "GHSA-fh55-r93g-j68g",
           "summary": "AIOHTTP Vulnerable to Cookie Parser Warning Storm",
           "severity": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:N/SI:N/SA:N/E:U",
@@ -299,6 +314,28 @@
           "fix_level": "minor"
         },
         {
+          "id": "GHSA-mfx4-hv73-q22v",
+          "summary": "AIOHTTP: HTTP request smuggling via WebSocket upgrade",
+          "severity": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+          "aliases": [
+            "CVE-2026-69243",
+            "PYSEC-2026-3546"
+          ],
+          "fixed_version": "3.14.2",
+          "fix_level": "minor"
+        },
+        {
+          "id": "GHSA-mq44-7p77-q5h7",
+          "summary": "AIOHTTP: WebSocket client accepts compressed frames without negotiated permessage-deflate",
+          "severity": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+          "aliases": [
+            "CVE-2026-59881",
+            "PYSEC-2026-3547"
+          ],
+          "fixed_version": "3.14.2",
+          "fix_level": "minor"
+        },
+        {
           "id": "GHSA-mqqc-3gqh-h2x8",
           "summary": "AIOHTTP has unicode match groups in regexes for ASCII protocol elements",
           "severity": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N/E:U",
@@ -354,7 +391,7 @@
           "fix_level": "minor"
         }
       ],
-      "minimum_safe_version": "3.14.1",
+      "minimum_safe_version": "3.14.3",
       "vulnerability_fix_level": "minor",
       "error": null
     },
@@ -368,6 +405,10 @@
       "latest_major": null,
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "none",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -384,6 +425,10 @@
       "latest_major": null,
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "none",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -396,11 +441,15 @@
       "line_number": 13,
       "license": "MPL-2.0",
       "latest_patch": null,
-      "latest_minor": null,
-      "latest_major": null,
+      "latest_minor": "2026.7.22",
+      "latest_major": "2026.7.22",
       "constraint": null,
       "best_within_constraint": null,
-      "update_level": "none",
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
+      "update_level": "minor",
       "vulnerabilities": [],
       "minimum_safe_version": null,
       "vulnerability_fix_level": null,
@@ -413,9 +462,13 @@
       "license": "LGPL",
       "latest_patch": null,
       "latest_minor": null,
-      "latest_major": "7.4.3",
+      "latest_major": "7.6.0",
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -432,6 +485,10 @@
       "latest_major": "8.4.2",
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [
         {
@@ -460,6 +517,10 @@
       "latest_major": "3.1.3",
       "constraint": "<2.0",
       "best_within_constraint": "1.1.4",
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [
         {
@@ -499,6 +560,10 @@
       "latest_major": null,
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "none",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -512,9 +577,13 @@
       "license": "BSD-like",
       "latest_patch": null,
       "latest_minor": null,
-      "latest_major": "3.18",
+      "latest_major": "3.19",
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [
         {
@@ -554,6 +623,10 @@
       "latest_major": "2.2.0",
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -570,6 +643,10 @@
       "latest_major": "3.1.6",
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [
         {
@@ -631,6 +708,10 @@
       "latest_major": null,
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "none",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -647,6 +728,10 @@
       "latest_major": null,
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "none",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -663,6 +748,10 @@
       "latest_major": null,
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "none",
       "vulnerabilities": [],
       "minimum_safe_version": null,
@@ -679,6 +768,10 @@
       "latest_major": "2.34.2",
       "constraint": "<2.26",
       "best_within_constraint": "2.25.1",
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "minor",
       "vulnerabilities": [
         {
@@ -740,6 +833,10 @@
       "latest_major": "2.7.0",
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [
         {
@@ -812,6 +909,10 @@
       "latest_major": "3.1.8",
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "major",
       "vulnerabilities": [
         {
@@ -927,6 +1028,10 @@
       "latest_major": null,
       "constraint": null,
       "best_within_constraint": null,
+      "locked_to": null,
+      "locked_by": null,
+      "sources": [],
+      "source_specifiers": {},
       "update_level": "none",
       "vulnerabilities": [],
       "minimum_safe_version": null,
