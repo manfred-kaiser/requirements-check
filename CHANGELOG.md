@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Hash-pinned `requirements.txt` files (`pip-compile --generate-hashes`, or
+  `pip lock`'s hash-format conversion) were silently unparseable: every
+  package came back `unsupported (Could not parse requirement line)`, with
+  no error surfaced beyond that per-row note. The parser read the file line
+  by line and never joined a requirement's backslash-continued `--hash=...`
+  line(s) back onto it, so neither half was a valid PEP 508 string on its
+  own. `parse_requirements()` and `_requirement_lines_from_file()` (used for
+  `--constraints` and for resolving a `hatch-requirements-txt`-hook dynamic
+  extra) now join continuation lines into one logical line per requirement
+  and strip the `--hash=...` option(s) before parsing.
+
 ## [0.1.0] - 2026-07-21
 
 Initial release.

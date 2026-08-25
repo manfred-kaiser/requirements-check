@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -14,6 +15,8 @@ from .models import Dependency, UpdateLevel
 
 if TYPE_CHECKING:
     from packaging.specifiers import SpecifierSet
+
+_HASH_OPTION_RE = re.compile(r"--hash=\S+")
 
 
 class PyprojectTomlError(ValueError):
@@ -33,6 +36,50 @@ def _strip_comment(line: str) -> str:
         if ch == "#" and (i == 0 or line[i - 1].isspace()):
             return line[:i]
     return line
+
+
+def _join_continuation_lines(text: str) -> list[tuple[int, str]]:
+    r"""Join backslash-continued physical lines into one logical line each.
+
+    `pip-compile --generate-hashes` and `pip lock`'s hash-format conversion
+    (e.g. `pip lock` + a pylock.toml-to-requirements.txt converter) both emit
+    one requirement across several physical lines: `pkg==1.0 \\` followed by
+    one or more indented `--hash=sha256:...` continuation lines. Without
+    joining these, each physical line is parsed on its own and neither half
+    is a valid PEP 508 requirement string on its own.
+
+    Comments are stripped per physical line (before checking for a trailing
+    backslash) so a comment after a continuation backslash can't accidentally
+    suppress the join. Returns (starting_line_number, joined_line) pairs, one
+    per logical line -- including blank/comment-only ones, which callers
+    filter out same as before.
+    """
+    raw_lines = text.splitlines()
+    logical: list[tuple[int, str]] = []
+    index = 0
+    while index < len(raw_lines):
+        start_line_number = index + 1
+        parts: list[str] = []
+        while True:
+            stripped = _strip_comment(raw_lines[index]).strip()
+            continued = stripped.endswith("\\")
+            if continued:
+                stripped = stripped[:-1].strip()
+            if stripped:
+                parts.append(stripped)
+            index += 1
+            if not continued or index >= len(raw_lines):
+                break
+        logical.append((start_line_number, " ".join(parts)))
+    return logical
+
+
+def _strip_requirement_options(line: str) -> str:
+    """Strip pip's per-requirement `--hash=...` options from an already-joined line.
+
+    Leaves a plain, re-parseable PEP 508 string.
+    """
+    return _HASH_OPTION_RE.sub("", line).strip()
 
 
 def _dependency_from_requirement(
@@ -103,11 +150,10 @@ def is_pyproject_toml(path: str | Path) -> bool:
 def _requirement_lines_from_file(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     lines = []
-    for raw_line in text.splitlines():
-        line = _strip_comment(raw_line).strip()
-        if not line or line.startswith("-"):
+    for _line_number, joined in _join_continuation_lines(text):
+        if not joined or joined.startswith("-"):
             continue
-        lines.append(line)
+        lines.append(_strip_requirement_options(joined))
     return lines
 
 
@@ -255,14 +301,14 @@ def parse_requirements(path: str | Path) -> list[Dependency]:
     text = Path(path).read_text(encoding="utf-8")
     dependencies: list[Dependency] = []
 
-    for line_number, raw_line in enumerate(text.splitlines(), start=1):
-        line = _strip_comment(raw_line).strip()
-        if not line or line.startswith("-"):
+    for line_number, joined in _join_continuation_lines(text):
+        if not joined or joined.startswith("-"):
             continue
+        line = _strip_requirement_options(joined)
         dependencies.append(
             _dependency_from_requirement(
                 line,
-                raw_line=raw_line,
+                raw_line=line,
                 line_number=line_number,
             ),
         )
