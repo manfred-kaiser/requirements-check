@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from rich.console import Console
 
 from .analyzer import Analyzer
-from .parser import PyprojectTomlError, is_pyproject_toml
+from .parser import PyprojectTomlError, RequirementsFileError, is_pyproject_toml
 from .report import render_html, render_json, render_table, render_vulnerability_details
 from .sarif import render_sarif
 from .sbom import render_cyclonedx
@@ -194,7 +194,7 @@ def main(argv: list[str] | None = None) -> None:
     except FileNotFoundError:
         print(f"error: {args.file} not found", file=sys.stderr)
         raise SystemExit(EXIT_USAGE_ERROR) from None
-    except PyprojectTomlError as exc:
+    except (PyprojectTomlError, RequirementsFileError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(EXIT_USAGE_ERROR) from None
     except UnicodeDecodeError:

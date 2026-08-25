@@ -47,6 +47,18 @@ def test_main_exits_with_usage_error_for_binary_input(tmp_path, capsys):
     assert "not valid UTF-8" in capsys.readouterr().err
 
 
+def test_main_exits_with_usage_error_for_a_non_requirements_file(tmp_path, capsys):
+    path = _write(tmp_path, "This is not a requirements file at all.\n")
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path)])
+
+    assert exc_info.value.code == EXIT_USAGE_ERROR
+    err = capsys.readouterr().err
+    assert "not a valid requirement" in err
+    assert "This is not a requirements file at all." in err
+
+
 def test_main_exits_with_usage_error_for_dynamic_pyproject_dependencies(
     tmp_path,
     capsys,

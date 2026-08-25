@@ -19,8 +19,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unsupported`, the same treatment a plain `requirements.txt` gives a
   VCS/direct-URL requirement.
 
+- **`requirements.txt` parsing now recognizes pip's full requirements-file
+  grammar**, not just `name==version`: read through pip's own
+  [Requirements File Format](https://pip.pypa.io/en/stable/reference/requirements-file-format/)
+  docs to cover it properly. `parse_requirements()` now validates every
+  global option (`-i`/`--index-url`, `-r`/`--requirement`,
+  `-e`/`--editable`, `--find-links`, `--pre`, `--trusted-host`, ... — the
+  full documented list, not just "starts with `-`") and recognizes a bare
+  `<archive url/path>` per pip's grammar — a URL or local path with no
+  `name @ ` prefix (pip's own doc example, `./downloads/numpy-1.9.2-cp34-
+  none-win32.whl`), which isn't a valid PEP 508 string on its own and
+  previously came back `unsupported (Could not parse requirement line)`. A
+  `.whl` archive is now parsed for its exact name/version and checked like
+  any other pinned dependency; any other archive (sdist, VCS checkout, bare
+  directory) is `unsupported`, same as an unparseable `name @ url`.
+
 ### Fixed
 
+- **A `requirements.txt` line that matches none of the above — not a
+  comment, a recognized option, a parseable requirement, or an archive
+  reference — now raises `RequirementsFileError` immediately**, naming the
+  file, line number, and the exact content that didn't fit, instead of
+  being silently reinterpreted and coming back as a full table of
+  `unsupported` rows with exit code 0. A file that isn't a requirements.txt
+  at all (wrong file passed by mistake, a corrupted/truncated one, ...) now
+  fails loudly and immediately instead of looking like a clean, if
+  pointless, run.
 - `is_pyproject_toml()` raised an unhandled `UnicodeDecodeError` (instead of
   returning `False`) on a file that isn't valid UTF-8 — e.g. a binary file
   passed to `FILE` by mistake — surfacing as a raw Python traceback instead

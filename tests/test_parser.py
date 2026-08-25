@@ -8,6 +8,7 @@ from packaging.requirements import Requirement
 from requirements_check.models import UpdateLevel
 from requirements_check.parser import (
     DynamicDependenciesError,
+    RequirementsFileError,
     UnknownExtraError,
     is_cyclonedx_sbom,
     is_pylock_toml,
@@ -134,6 +135,153 @@ def test_line_numbers_are_tracked(tmp_path):
     assert by_name["foo"].line_number == 3
     assert by_name["bar"].line_number == 4
     assert deps[2].line_number == 5  # the unsupported VCS line
+
+
+def test_parse_requirements_raises_on_content_that_is_not_a_requirements_file(
+    tmp_path,
+):
+    # Prose, not a single line of which is a requirement, option, or archive
+    # reference -- e.g. a wrong file passed to FILE by mistake.
+    path = _write(
+        tmp_path,
+        "# Notes\n\nThis is not a requirements file at all.\nJust prose.\n",
+    )
+    with pytest.raises(RequirementsFileError) as exc_info:
+        parse_requirements(path)
+
+    message = str(exc_info.value)
+    assert str(path) in message
+    assert ":3:" in message
+    assert "This is not a requirements file at all." in message
+
+
+def test_parse_requirements_raises_on_an_unrecognized_option_flag(tmp_path):
+    path = _write(tmp_path, "--totally-made-up-option value\nrequests==2.31.0\n")
+
+    with pytest.raises(RequirementsFileError) as exc_info:
+        parse_requirements(path)
+
+    assert "--totally-made-up-option value" in str(exc_info.value)
+
+
+def test_parse_requirements_accepts_every_documented_global_option(tmp_path):
+    # Every option pip's own requirements-file-format docs list, plus the
+    # doc's own --find-links example (used twice, each on its own line).
+    path = _write(
+        tmp_path,
+        "\n".join(
+            [
+                "-i https://example.com/simple",
+                "--index-url https://example.com/simple",
+                "--extra-index-url https://example.com/extra",
+                "--no-index",
+                "-c constraints.txt",
+                "--constraint constraints.txt",
+                "-r other-requirements.txt",
+                "--requirement other-requirements.txt",
+                "-e .",
+                "--editable .",
+                "-f /my/local/archives",
+                "--find-links /my/local/archives",
+                "--find-links http://some.archives.com/archives",
+                "--no-binary :all:",
+                "--only-binary :all:",
+                "--prefer-binary",
+                "--require-hashes",
+                "--no-require-hashes",
+                "--pre",
+                "--all-releases",
+                "--only-final",
+                "--trusted-host example.com",
+                "--use-feature fast-deps",
+                "requests==2.31.0",
+                "",
+            ],
+        ),
+    )
+
+    deps = parse_requirements(path)
+
+    assert len(deps) == 1
+    assert deps[0].name == "requests"
+
+
+def test_parse_requirements_extracts_name_and_version_from_a_local_wheel_path(
+    tmp_path,
+):
+    # pip's own doc example verbatim.
+    path = _write(tmp_path, "./downloads/numpy-1.9.2-cp34-none-win32.whl\n")
+
+    deps = parse_requirements(path)
+
+    assert len(deps) == 1
+    assert deps[0].name == "numpy"
+    assert deps[0].pinned_version == "1.9.2"
+    assert deps[0].update_level == UpdateLevel.NONE
+
+
+def test_parse_requirements_extracts_name_and_version_from_a_wheel_url(tmp_path):
+    # pip's own doc example verbatim.
+    path = _write(
+        tmp_path,
+        "http://wxpython.org/Phoenix/snapshot-builds/"
+        "wxPython_Phoenix-3.0.3.dev1820+49a8884-cp34-none-win_amd64.whl\n",
+    )
+
+    deps = parse_requirements(path)
+
+    assert len(deps) == 1
+    assert deps[0].name == "wxpython-phoenix"
+    assert deps[0].pinned_version == "3.0.3.dev1820+49a8884"
+
+
+def test_parse_requirements_flags_a_non_wheel_archive_url_as_unsupported(tmp_path):
+    path = _write(tmp_path, "https://example.com/archives/foo-1.0.0.tar.gz\n")
+
+    deps = parse_requirements(path)
+
+    assert len(deps) == 1
+    assert deps[0].pinned_version is None
+    assert deps[0].update_level == UpdateLevel.UNSUPPORTED
+    assert "not version-checkable" in deps[0].error
+
+
+def test_parse_requirements_flags_a_malformed_wheel_filename_as_unsupported(
+    tmp_path,
+):
+    # Ends in .whl but doesn't follow the PEP 427/600 filename convention
+    # (missing python/abi/platform tags) -- parse_wheel_filename() itself
+    # rejects it, falls back to the generic unsupported/no-version case.
+    path = _write(tmp_path, "./downloads/not-a-valid-wheel.whl\n")
+
+    deps = parse_requirements(path)
+
+    assert len(deps) == 1
+    assert deps[0].pinned_version is None
+    assert deps[0].update_level == UpdateLevel.UNSUPPORTED
+
+
+def test_parse_requirements_flags_a_bare_vcs_url_as_unsupported(tmp_path):
+    # A pip-specific VCS URL, valid per pip's own grammar but not a PEP 508
+    # requirement string on its own -- unlike `name @ git+https://...`.
+    path = _write(tmp_path, "git+https://github.com/example/foo.git#egg=foo\n")
+
+    deps = parse_requirements(path)
+
+    assert len(deps) == 1
+    assert deps[0].update_level == UpdateLevel.UNSUPPORTED
+    assert "not version-checkable" in deps[0].error
+
+
+def test_parse_requirements_tolerates_an_environment_variable_in_an_option_value(
+    tmp_path,
+):
+    path = _write(tmp_path, "--index-url ${PRIVATE_INDEX_URL}\nrequests==2.31.0\n")
+
+    deps = parse_requirements(path)
+
+    assert len(deps) == 1
+    assert deps[0].name == "requests"
 
 
 def test_hash_pinned_requirement_with_continuation_line_is_parsed(tmp_path):

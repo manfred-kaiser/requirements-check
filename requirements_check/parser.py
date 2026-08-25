@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from packaging.requirements import InvalidRequirement, Requirement
-from packaging.utils import canonicalize_name
+from packaging.utils import (
+    InvalidWheelFilename,
+    canonicalize_name,
+    parse_wheel_filename,
+)
 
 from .models import Dependency, UpdateLevel
 
@@ -17,6 +21,51 @@ if TYPE_CHECKING:
     from packaging.specifiers import SpecifierSet
 
 _HASH_OPTION_RE = re.compile(r"--hash=\S+")
+
+# A URL with any scheme (http://, https://, or a VCS-prefixed one like
+# git+https://, git+ssh://, hg+file://, ...) -- pip's requirements-file
+# grammar accepts a bare "<archive url/path>" with no `name @ ` prefix,
+# which packaging.requirements.Requirement() doesn't parse on its own.
+_ARCHIVE_URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+# A local path reference: relative (./, ../), absolute (/, ~/), or a
+# Windows drive path (C:\, C:/) -- see pip's own doc example,
+# "./downloads/numpy-1.9.2-cp34-none-win32.whl".
+_ARCHIVE_PATH_RE = re.compile(r"^(\./|\.\./|/|~/|[A-Za-z]:[\\/])")
+
+# pip's documented requirements-file options -- global (each on its own
+# line) and per-requirement (attached to a requirement via a continuation
+# line, e.g. --hash) -- see
+# https://pip.pypa.io/en/stable/reference/requirements-file-format/#supported-options.
+# A line starting with "-" that isn't one of these is not legitimate
+# requirements-file syntax, not merely an option this tool doesn't act on.
+_RECOGNIZED_OPTION_FLAGS = frozenset(
+    {
+        "-i",
+        "--index-url",
+        "--extra-index-url",
+        "--no-index",
+        "-c",
+        "--constraint",
+        "-r",
+        "--requirement",
+        "-e",
+        "--editable",
+        "-f",
+        "--find-links",
+        "--no-binary",
+        "--only-binary",
+        "--prefer-binary",
+        "--require-hashes",
+        "--no-require-hashes",
+        "--pre",
+        "--all-releases",
+        "--only-final",
+        "--trusted-host",
+        "--use-feature",
+        "--config-settings",
+        "--hash",
+    },
+)
 
 
 class PyprojectTomlError(ValueError):
@@ -29,6 +78,17 @@ class DynamicDependenciesError(PyprojectTomlError):
 
 class UnknownExtraError(PyprojectTomlError):
     """The requested `[project.optional-dependencies]` extra isn't declared."""
+
+
+class RequirementsFileError(ValueError):
+    """A `requirements.txt` line isn't a legitimate pip requirements-file construct.
+
+    Raised by `parse_requirements()` as soon as a line is neither blank/a
+    comment, a recognized pip option, a parseable PEP 508 requirement, nor a
+    bare archive URL/path -- i.e. the file (or this part of it) likely isn't
+    a requirements.txt at all, rather than one malformed entry among
+    otherwise-valid ones.
+    """
 
 
 def _strip_comment(line: str) -> str:
@@ -80,6 +140,73 @@ def _strip_requirement_options(line: str) -> str:
     Leaves a plain, re-parseable PEP 508 string.
     """
     return _HASH_OPTION_RE.sub("", line).strip()
+
+
+def _is_recognized_option_line(line: str) -> bool:
+    """Whether `line` starts with one of pip's documented requirements-file options."""
+    token = line.split(None, 1)[0]
+    flag = token.split("=", 1)[0]
+    return flag in _RECOGNIZED_OPTION_FLAGS
+
+
+def _dependency_from_bare_archive(
+    text: str,
+    *,
+    line_number: int | None,
+) -> Dependency | None:
+    """Recognize pip's `<archive url/path>` requirements-file form.
+
+    A bare URL or local path with no `name @ ` prefix is valid per pip's own
+    grammar (see the module-level `_ARCHIVE_URL_RE`/`_ARCHIVE_PATH_RE`
+    comments) even though it isn't a PEP 508 requirement string on its own.
+    Returns None if `text` doesn't look like one at all -- the caller treats
+    that as illegitimate content.
+
+    A `.whl` filename is parsed for its exact name/version via
+    `packaging.utils.parse_wheel_filename` (the same PEP 427/600 filename
+    convention pip itself relies on) and becomes a normal, checkable pinned
+    dependency. Any other archive (an sdist, a VCS checkout URL, an
+    arbitrary local directory) has no reliably parseable version and is
+    reported `unsupported`, the same treatment a `name @ url` requirement
+    already gets.
+    """
+    if not (_ARCHIVE_URL_RE.match(text) or _ARCHIVE_PATH_RE.match(text)):
+        return None
+
+    filename = text.rsplit("/", 1)[-1].split("#", 1)[0]
+    if filename.endswith(".whl"):
+        try:
+            name, version, _build, _tags = parse_wheel_filename(filename)
+        except InvalidWheelFilename:
+            pass
+        else:
+            return Dependency(
+                name=str(name),
+                raw_line=f"{name}=={version}",
+                pinned_version=str(version),
+                line_number=line_number,
+            )
+
+    return Dependency(
+        name=filename or text,
+        raw_line=text,
+        pinned_version=None,
+        line_number=line_number,
+        update_level=UpdateLevel.UNSUPPORTED,
+        error="URL/VCS requirements are not version-checkable",
+    )
+
+
+def _illegitimate_line_error(
+    path: str | Path,
+    line_number: int,
+    text: str,
+) -> RequirementsFileError:
+    message = (
+        f"{path}:{line_number}: not a valid requirement, recognized pip option, "
+        f"or archive URL/path -- doesn't look like a requirements.txt: {text!r}"
+    )
+    return RequirementsFileError(message)
 
 
 def _dependency_from_requirement(
@@ -297,21 +424,34 @@ def parse_pyproject_extra(path: str | Path, extra_name: str) -> list[Dependency]
 
 
 def parse_requirements(path: str | Path) -> list[Dependency]:
-    """Parse a requirements.txt file into a list of Dependency records."""
+    """Parse a requirements.txt file into a list of Dependency records.
+
+    Raises RequirementsFileError on the first line that isn't a legitimate
+    requirements-file construct (see `_illegitimate_line_error`) -- e.g. a
+    file that isn't a requirements.txt at all fails fast with the offending
+    line, rather than being silently reinterpreted line-by-line and coming
+    back as a table full of `unsupported` rows.
+    """
     text = Path(path).read_text(encoding="utf-8")
     dependencies: list[Dependency] = []
 
     for line_number, joined in _join_continuation_lines(text):
-        if not joined or joined.startswith("-"):
+        if not joined:
             continue
+
+        if joined.startswith("-"):
+            if not _is_recognized_option_line(joined):
+                raise _illegitimate_line_error(path, line_number, joined)
+            continue
+
         line = _strip_requirement_options(joined)
-        dependencies.append(
-            _dependency_from_requirement(
-                line,
-                raw_line=line,
-                line_number=line_number,
-            ),
-        )
+        dep = _dependency_from_requirement(line, raw_line=line, line_number=line_number)
+        if dep.error == "Could not parse requirement line":
+            archive_dep = _dependency_from_bare_archive(line, line_number=line_number)
+            if archive_dep is None:
+                raise _illegitimate_line_error(path, line_number, joined)
+            dep = archive_dep
+        dependencies.append(dep)
 
     return dependencies
 
