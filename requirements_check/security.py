@@ -10,6 +10,7 @@ import httpx
 from packaging.version import InvalidVersion, Version
 
 from .models import Dependency, UpdateLevel, Vulnerability
+from .pypi import DEFAULT_TIMEOUT
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_VULN_URL = "https://api.osv.dev/v1/vulns/{id}"
@@ -106,9 +107,11 @@ async def _fetch_vuln_detail(
     client: httpx.AsyncClient,
     vuln_id: str,
     pinned: Version,
+    *,
+    timeout: float,
 ) -> Vulnerability | None:
     try:
-        response = await client.get(OSV_VULN_URL.format(id=vuln_id), timeout=10.0)
+        response = await client.get(OSV_VULN_URL.format(id=vuln_id), timeout=timeout)
         response.raise_for_status()
     except httpx.HTTPError:
         return None
@@ -134,6 +137,8 @@ async def _fetch_vuln_detail(
 async def check_vulnerabilities(
     client: httpx.AsyncClient,
     dependencies: list[Dependency],
+    *,
+    timeout: float = DEFAULT_TIMEOUT,
 ) -> dict[str, list[Vulnerability]]:
     """Look up known vulnerabilities for each dependency's pinned version via OSV.dev."""
     eligible = [dep for dep in dependencies if dep.pinned_version]
@@ -152,7 +157,7 @@ async def check_vulnerabilities(
         response = await client.post(
             OSV_BATCH_URL,
             json={"queries": queries},
-            timeout=15.0,
+            timeout=timeout,
         )
         response.raise_for_status()
     except httpx.HTTPError:
@@ -178,7 +183,7 @@ async def check_vulnerabilities(
 
     details = await asyncio.gather(
         *(
-            _fetch_vuln_detail(client, vuln_id, pinned)
+            _fetch_vuln_detail(client, vuln_id, pinned, timeout=timeout)
             for vuln_id, pinned in id_to_pinned.items()
         ),
     )

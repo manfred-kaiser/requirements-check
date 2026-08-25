@@ -71,12 +71,15 @@ requirements-check [FILE] [OPTIONS]
 | `--list-vulnerabilities`     | List each known vulnerability individually instead of just a count                    |
 | `--no-security`               | Skip the OSV.dev vulnerability check                                                  |
 | `--no-transitive-check`        | Skip warning about dependencies declared by your pinned packages that aren't listed in this file |
-| `--constraints PATH`          | Loose, unresolved requirements source (a pip-compile `.in` file, or a `pyproject.toml`) to cross-check suggestions against — always explicit, like pip's own `-c`/`--constraint`; not given at all means no cross-check, except when `FILE` is itself a `pyproject.toml`, which is then automatically its own constraints source |
+| `--constraints PATH`          | Loose, unresolved requirements source (a pip-compile `.in` file, or a `pyproject.toml`) to cross-check suggestions against; if `FILE` is itself a `pyproject.toml`, it's automatically its own constraints source without this flag |
 | `--extra NAME`                | Also check a `[project.optional-dependencies]` extra from a `pyproject.toml` `FILE` (repeatable) |
 | `--fail-on-vulnerability`     | Exit with status 1 if a known vulnerability is found (for CI)                         |
 | `--python-version VERSION`    | Target Python version (e.g. `3.11`) for `requires-python` compatibility filtering; defaults to the running interpreter |
+| `--index-url URL`             | Query a different PyPI JSON API-compatible index instead of `pypi.org` (e.g. an internal mirror) — like pip's own `--index-url`, but the target must serve the *JSON* API (`/pypi/{name}/json`), not just the Simple Repository API `pip install` needs. Embedded `user:pass@` credentials are sent as Basic Auth |
 | `--proxy URL`                 | HTTP(S) proxy for PyPI/OSV requests (overrides `HTTP_PROXY`/`HTTPS_PROXY` env vars)   |
 | `--ca-bundle PATH`            | Custom CA bundle file, e.g. for corporate TLS-intercepting proxies                    |
+| `--client-cert PATH`          | Client SSL certificate for `--index-url` (like pip's own `--client-cert`: one PEM file with both key and certificate), for a private index requiring mTLS — never sent to the separate OSV.dev request |
+| `--timeout SECONDS`           | Socket timeout for PyPI/OSV requests (default: 10)                                    |
 | `--no-color`                  | Disable colored/styled table output (also honors the `NO_COLOR` env var)              |
 | `--output PATH`, `-o PATH`    | Write the report to this file instead of stdout (works with every format) |
 
@@ -106,7 +109,7 @@ requirements-check --fail-on-vulnerability
 # Behind a corporate TLS-intercepting proxy
 requirements-check --proxy http://proxy.example.com:3128 --ca-bundle /etc/ssl/ca-bundle.pem
 
-# Cross-check against a pip-compile source (always explicit, like pip's own -c)
+# Cross-check against a pip-compile source
 requirements-check requirements.txt --constraints requirements.in
 
 # Check a pyproject.toml directly, or cross-check a lock file against it
@@ -188,7 +191,7 @@ Unlike a `requirements.txt`, `[project.dependencies]` entries are usually abstra
 requirements-check requirements.txt --constraints pyproject.toml
 ```
 
-`--constraints` is always explicit — no directory scanning for a same-named `.in` file or a neighboring `pyproject.toml`, matching pip's own `-c`/`--constraint`, which is never guessed either. The one exception isn't a guess at a *different* file: when `pyproject.toml` is given directly as `FILE`, it's automatically used as its own constraints source (its own declared ranges, already right there) — so a bounded range like `flask<3.0` still shows a `capped by constraint` note if PyPI's true latest exceeds it.
+When `pyproject.toml` is given directly as `FILE` instead, it's automatically used as its own constraints source — so a bounded range like `flask<3.0` still shows a `capped by constraint` note if PyPI's true latest exceeds it.
 
 **Dynamic dependencies.** Some projects compute `dependencies` via a build-backend hook instead of listing them statically (`dynamic = ["dependencies"]`) — commonly via the [`hatch-requirements-txt`](https://github.com/repo-helper/hatch-requirements-txt) plugin, which points at an external requirements file via `[tool.hatch.metadata.hooks.requirements_txt]`. `requirements-check` recognizes that specific, well-documented convention and reads the referenced file(s) instead — without running hatch or any build hooks. Any other dynamic-dependency mechanism (a custom hook, `setuptools`' own dynamic tables, etc.) can't be resolved statically and produces a clear error instead of silently reporting zero dependencies.
 
@@ -384,7 +387,7 @@ To help catch it when you forget: `requirements-check` fetches each pinned packa
 
 Disable with `--no-transitive-check`. This is a heuristic based on declared metadata, not a real resolver — it can miss or over-flag edge cases (optional/platform-specific dependencies in particular).
 
-**Constraints.** If you *do* use pip-compile, its `.in` source has your actual version ceilings (e.g. `flask<2.0`), while the compiled `requirements.txt` only has the single resolved pin. `requirements-check` cross-checks against that `.in` file (or a [`pyproject.toml`](#pyprojecttoml)) when given explicitly via `--constraints PATH` — always explicit, like pip's own `-c`/`--constraint`, never guessed from a sibling file. If the true latest release on PyPI is blocked by your own constraint, the `Note` column says so instead of just suggesting an update `pip-compile --upgrade` can't actually deliver until you edit `requirements.in` yourself:
+**Constraints.** If you *do* use pip-compile, its `.in` source has your actual version ceilings (e.g. `flask<2.0`), while the compiled `requirements.txt` only has the single resolved pin. `requirements-check` cross-checks against that `.in` file (or a [`pyproject.toml`](#pyprojecttoml)) via `--constraints PATH`. If the true latest release on PyPI is blocked by your own constraint, the `Note` column says so instead of just suggesting an update `pip-compile --upgrade` can't actually deliver until you edit `requirements.in` yourself:
 
 ```
 Note: capped by constraint <2.0 (max: 1.1.4)
@@ -394,29 +397,29 @@ All example files in this repo follow that pattern: [`examples/requirements.in`]
 
 ## Network access
 
-`requirements-check` only talks to two hosts, both read-only (`GET`/`POST`, no credentials sent):
+`requirements-check` only talks to two hosts, both read-only (`GET`/`POST`):
 
 | Host                | Endpoint(s)                                                              | Purpose                                                   |
 | -------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `pypi.org`            | `GET /pypi/{package}/json`                                                 | Version list per dependency                                |
-| `pypi.org`            | `GET /pypi/{package}/{pinned_version}/json`                                | License and declared dependencies for the *pinned* version (only when a version is pinned — see below) |
+| `pypi.org` (or `--index-url`) | `GET /pypi/{package}/json`                                          | Version list per dependency                                |
+| `pypi.org` (or `--index-url`) | `GET /pypi/{package}/{pinned_version}/json`                          | License and declared dependencies for the *pinned* version (only when a version is pinned — see below) |
 | `api.osv.dev`         | `POST /v1/querybatch`, `GET /v1/vulns/{id}`                                 | Vulnerability lookup and details                            |
 
-Two GET requests per pinned dependency to `pypi.org` (not one): PyPI's unversioned endpoint always reflects the *latest* release, so a second, version-specific request is needed to get accurate license and dependency metadata for what's actually pinned — otherwise an old pin could be reported against its latest release's metadata. Both the `license` field and the transitive-dependency check are read from that same second request, so `--no-transitive-check` skips the *comparison*, not the request itself. All requests run concurrently and are batched where the API allows it (OSV.dev). Use `--no-security` to skip `api.osv.dev` entirely. Use `--proxy`/`--ca-bundle` (or the standard `HTTP_PROXY`/`HTTPS_PROXY`/`SSL_CERT_FILE` env vars) to route all of this through a corporate proxy.
+Two GET requests per pinned dependency to the index (not one): its unversioned endpoint always reflects the *latest* release, so a second, version-specific request is needed to get accurate license and dependency metadata for what's actually pinned — otherwise an old pin could be reported against its latest release's metadata. Both the `license` field and the transitive-dependency check are read from that same second request, so `--no-transitive-check` skips the *comparison*, not the request itself. All requests run concurrently and are batched where the API allows it (OSV.dev). Use `--no-security` to skip `api.osv.dev` entirely. Use `--proxy`/`--ca-bundle`/`--client-cert`/`--timeout` (or the standard `HTTP_PROXY`/`HTTPS_PROXY`/`SSL_CERT_FILE` env vars) to control the index/OSV.dev connections — see the [CLI](#cli) table above; `--client-cert` and credentials embedded in `--index-url` (`https://user:pass@host/...`, sent as Basic Auth) go *only* to the index, never to OSV.dev.
 
 ## Limitations
 
 - Supported input formats: `requirements.txt` (pip's plain `name==version` / PEP 508 format, including hash-pinned files from `pip-compile --generate-hashes` or `pip lock`'s hash-format conversion), a [PEP 621 `pyproject.toml`](#pyprojecttoml)'s direct dependencies, [PEP 751 `pylock.toml`](https://peps.python.org/pep-0751/) lock files, and CycloneDX SBOMs — not `Pipfile`/`Pipfile.lock`, `poetry.lock`, or `uv.lock` directly. Export or compile those to a `requirements.txt` first (e.g. `poetry export`, `uv export --format requirements-txt`).
 - A `pylock.toml` package resolved from a VCS or local-directory source tree has no recorded version (per the spec, since it "cannot be guaranteed to be consistent with the code used") and is reported `unsupported`, the same treatment a plain requirements.txt gives a VCS/direct-URL requirement. A package listed more than once with different `marker`s for different target environments is not resolved against any particular environment — every entry becomes its own row.
 - A `pyproject.toml` with `dynamic = ["dependencies"]` can only be read statically when it uses the [`hatch-requirements-txt`](https://github.com/repo-helper/hatch-requirements-txt) plugin's convention (see [pyproject.toml](#pyprojecttoml)) — any other dynamic-metadata hook (a custom one, `setuptools`' own dynamic tables, etc.) isn't resolved and produces an error rather than a silent empty result.
-- `--constraints` is never auto-detected (no directory scan for a same-named `.in` file or a neighboring `pyproject.toml`) — it must be given explicitly, matching pip's own `-c`/`--constraint`. The one exception isn't a guess at a *different* file: `pyproject.toml` given directly as `FILE` is still automatically its own constraints source.
+- `--constraints` must be given explicitly — a `pyproject.toml` given directly as `FILE` is the only exception, automatically used as its own constraints source.
 - Sibling-lock detection (see [How it works](#how-it-works)) only catches locks where the locking package is *also* in the file being checked — a lock coming from a deeper transitive dependency that isn't listed stays invisible, same limitation as the transitive-coverage check.
 - `--extra` conflict detection checks whether *some* available PyPI release satisfies the combined requirements across groups — it isn't a full dependency resolver, so it won't catch conflicts that only emerge from *other* transitive constraints.
 - VCS and direct URL requirements (`git+https://...`, `name @ https://...`), and a bare archive URL/path per pip's requirements-file grammar (`./downloads/foo-1.0.0.tar.gz`, `https://example.com/foo.tar.gz`), can't be version-checked and are reported as `unsupported` — except a `.whl` filename, which is parsed for its exact name/version (PEP 427/600) and checked like any other pinned dependency.
 - A `requirements.txt` line that's neither a comment/blank, a [documented pip option](https://pip.pypa.io/en/stable/reference/requirements-file-format/#supported-options), a parseable requirement, nor a recognizable archive URL/path raises an error identifying the file, line number, and offending content instead of being silently reinterpreted — a good sign the file isn't a requirements.txt at all (or was truncated/corrupted), not "one malformed dependency among otherwise-valid ones".
 - The transitive-dependency warning and constraint cross-check are heuristics based on declared PyPI metadata, not a real dependency resolver — they can miss or over-flag edge cases (see [How it works](#how-it-works)).
 - SBOM export is CycloneDX JSON only — no SPDX, no XML (see [SBOM](#sbom-software-bill-of-materials)).
-- The PyPI host is hardcoded to `pypi.org` — there's currently no way to point it at an internal mirror (Artifactory, Nexus, devpi). Whether that would even work depends on the mirror: most only implement the [Simple Repository API](https://peps.python.org/pep-0503/) (`/simple/{name}/`, enough for `pip install`), not the richer PyPI JSON API (`/pypi/{name}/json`) this tool relies on for `requires_dist`, license, and per-release `requires_python` — even a mirror that proxies the full upstream may or may not pass that through, depending on its configuration.
+- `--index-url` points this tool at an internal mirror (Artifactory, Nexus, devpi), but whether that actually works depends on the mirror: most only implement the [Simple Repository API](https://peps.python.org/pep-0503/) (`/simple/{name}/`, enough for `pip install`), not the richer PyPI JSON API (`/pypi/{name}/json`) this tool relies on for `requires_dist`, license, and per-release `requires_python` — even a mirror that proxies the full upstream may or may not pass that through, depending on its configuration.
 - There's no offline mode for the OSV.dev vulnerability check — it requires live internet access to `api.osv.dev`. In fully air-gapped environments, `--no-security` is the only current option (skips vulnerability checking entirely). OSV.dev does publish downloadable per-ecosystem data dumps (e.g. `https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip`) that could support a future offline mode, but that isn't implemented yet.
 
 ## License

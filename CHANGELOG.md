@@ -9,18 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING: `--constraints` is no longer auto-detected from a sibling
-  `.in` file or a neighboring `pyproject.toml`.** It must now be given
-  explicitly, matching pip's own `-c`/`--constraint`, which is never
-  guessed either — pip's own constraints-file docs describe them as
-  requirements files whose "syntax and contents is a subset of Requirements
-  Files", not an auto-discovered convenience. The one exception isn't a
-  guess at a *different* file: `pyproject.toml` given directly as `FILE` is
-  still automatically its own constraints source (its own declared ranges
-  are already right there). Without `--constraints`, a `requirements.txt`
-  now simply gets no constraint cross-check, rather than silently picking
-  up whatever `.in`/`pyproject.toml` happens to sit in the same directory
-  — which could be unrelated to the file actually being checked.
+- **`--constraints` is never auto-detected** from a sibling `.in` file or a
+  neighboring `pyproject.toml` — it must be given explicitly, matching
+  pip's own `-c`/`--constraint`. The one exception isn't a guess at a
+  *different* file: `pyproject.toml` given directly as `FILE` is still
+  automatically its own constraints source (its own declared ranges are
+  already right there). Without `--constraints`, a `requirements.txt`
+  simply gets no constraint cross-check, rather than silently picking up
+  whatever `.in`/`pyproject.toml` happens to sit in the same directory —
+  which could be unrelated to the file actually being checked.
 - **`_requirement_lines_from_file()` (backing `--constraints` and a
   `hatch-requirements-txt`-hook dynamic `pyproject.toml` extra) now goes
   through the same strict `parse_requirements()` every other
@@ -36,6 +33,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lenient invented format.
 
 ### Added
+
+- **`--index-url`, `--client-cert`, `--timeout`**: query a PyPI JSON API-
+  compatible mirror instead of `pypi.org`, like pip's own `--index-url` —
+  the target must still serve the *JSON* API (`/pypi/{name}/json`), not
+  just the Simple Repository API `pip install` needs. Embedded
+  `user:pass@` credentials in `--index-url` are sent as HTTP Basic Auth,
+  but only on index requests — httpx parses userinfo out of a URL but
+  doesn't send it as a header on its own, and it's requested explicitly
+  here rather than client-wide, since the same client would otherwise leak
+  it to the unrelated OSV.dev vulnerability check too. `--client-cert`
+  (like pip's own: one PEM file with both key and certificate) is for a
+  private index requiring mTLS; httpx only accepts `cert` at client-
+  construction time (no per-request override, unlike `auth`/`timeout`), so
+  the index now gets a dedicated `httpx.AsyncClient` instead of sharing
+  one with OSV.dev — kept separate on principle even though a TLS client
+  cert is only ever presented if the server actually requests one, so
+  OSV.dev couldn't observe it regardless. `--timeout` (default: 10s)
+  replaces the previously hardcoded per-request timeouts for both the
+  index and OSV.dev. `Analyzer`'s network-related constructor keywords
+  (`proxy`, `ca_bundle`, `index_url`, `client_cert`, `timeout`) are now
+  bundled into a single `NetworkOptions` dataclass instead of five
+  separate parameters, to keep growing without hitting an arguments-count
+  lint ceiling.
 
 - **`pylock.toml` support**: reads a [PEP 751](https://peps.python.org/pep-0751/)
   `pylock.toml` lock file as `FILE`, auto-detected by content (a string

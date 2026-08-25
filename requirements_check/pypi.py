@@ -9,9 +9,51 @@ from typing import Any
 import httpx
 from packaging.version import InvalidVersion, Version
 
-PYPI_JSON_URL = "https://pypi.org/pypi/{name}/json"
-PYPI_JSON_VERSION_URL = "https://pypi.org/pypi/{name}/{version}/json"
+# The default index -- overridable via Analyzer(index_url=...)/--index-url,
+# like pip's own --index-url. Unlike pip, this always needs the *richer*
+# PyPI JSON API (/pypi/{name}/json, /pypi/{name}/{version}/json) for
+# requires_dist/license/per-release requires_python, not just the Simple
+# Repository API (/simple/{name}/) pip itself relies on -- a mirror must
+# actually serve that API shape at the configured URL, e.g. a Warehouse-
+# compatible internal PyPI (devpi, a self-hosted Warehouse instance).
+DEFAULT_INDEX_URL = "https://pypi.org"
+DEFAULT_TIMEOUT = 10.0
+_JSON_PATH = "/pypi/{name}/json"
+_JSON_VERSION_PATH = "/pypi/{name}/{version}/json"
 _MAX_INLINE_LICENSE_LENGTH = 100
+
+
+def _index_auth(index_url: str) -> httpx.BasicAuth | None:
+    """Extract HTTP Basic Auth credentials embedded in `index_url`, if any.
+
+    httpx parses userinfo (`user:pass@host`) out of a URL automatically but
+    does *not* send it as an `Authorization` header on its own -- that has
+    to be requested explicitly, and only for the index requests, never
+    client-wide: the same `httpx.AsyncClient` is also used for the
+    unrelated OSV.dev vulnerability check (see analyzer.py), and a
+    client-wide `Authorization` header would leak these credentials there
+    too.
+    """
+    parsed = httpx.URL(index_url)
+    if not parsed.username:
+        return None
+    return httpx.BasicAuth(parsed.username, parsed.password)
+
+
+def _strip_auth(index_url: str) -> str:
+    """Remove embedded userinfo from `index_url` before building request URLs."""
+    return str(httpx.URL(index_url).copy_with(username=None, password=None))
+
+
+def _json_url(index_url: str, name: str) -> str:
+    return _strip_auth(index_url).rstrip("/") + _JSON_PATH.format(name=name)
+
+
+def _json_version_url(index_url: str, name: str, version: str) -> str:
+    return _strip_auth(index_url).rstrip("/") + _JSON_VERSION_PATH.format(
+        name=name,
+        version=version,
+    )
 
 
 @dataclass
@@ -66,12 +108,16 @@ async def _fetch_pinned_info(
     client: httpx.AsyncClient,
     name: str,
     version: str,
+    *,
+    index_url: str,
+    timeout: float,
 ) -> dict[str, Any] | None:
     """Fetch the `info` object for one exact release (not the latest)."""
     try:
         response = await client.get(
-            PYPI_JSON_VERSION_URL.format(name=name, version=version),
-            timeout=10.0,
+            _json_version_url(index_url, name, version),
+            auth=_index_auth(index_url),
+            timeout=timeout,
         )
     except httpx.HTTPError:
         return None
@@ -85,6 +131,9 @@ async def fetch_versions(
     client: httpx.AsyncClient,
     name: str,
     pinned_version: str | None = None,
+    *,
+    index_url: str = DEFAULT_INDEX_URL,
+    timeout: float = DEFAULT_TIMEOUT,
 ) -> PackageInfo:
     """Fetch all available releases of `name` from the PyPI JSON API.
 
@@ -92,9 +141,18 @@ async def fetch_versions(
     given (a separate request, since PyPI's unversioned endpoint always
     reflects the *latest* release, not the one actually in use) — falling
     back to the latest release's metadata otherwise.
+
+    `index_url` defaults to PyPI itself; pointed at a mirror, it must serve
+    the same JSON API shape (see `DEFAULT_INDEX_URL`'s comment). Embedded
+    `user:pass@` credentials are sent as HTTP Basic Auth on index requests
+    only (see `_index_auth`'s comment for why not client-wide).
     """
     try:
-        response = await client.get(PYPI_JSON_URL.format(name=name), timeout=10.0)
+        response = await client.get(
+            _json_url(index_url, name),
+            auth=_index_auth(index_url),
+            timeout=timeout,
+        )
     except httpx.HTTPError as exc:
         return PackageInfo(name=name, error=str(exc))
 
@@ -123,7 +181,13 @@ async def fetch_versions(
 
     info = data.get("info", {})
     if pinned_version:
-        pinned_info = await _fetch_pinned_info(client, name, pinned_version)
+        pinned_info = await _fetch_pinned_info(
+            client,
+            name,
+            pinned_version,
+            index_url=index_url,
+            timeout=timeout,
+        )
         if pinned_info is not None:
             info = pinned_info
 

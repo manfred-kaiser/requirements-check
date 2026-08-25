@@ -100,6 +100,72 @@ async def test_fetch_versions_ignores_network_error_on_pinned_lookup(httpx_mock)
     assert info.license == "MIT"
 
 
+async def test_fetch_versions_uses_a_custom_index_url(httpx_mock):
+    httpx_mock.add_response(
+        url="https://internal.example.com/pypi/foo/json",
+        json={"info": {}, "releases": {"1.0.0": [{"yanked": False}]}},
+    )
+
+    async with httpx.AsyncClient() as client:
+        info = await fetch_versions(
+            client,
+            "foo",
+            index_url="https://internal.example.com",
+        )
+
+    assert info.error is None
+    assert [str(release.version) for release in info.releases] == ["1.0.0"]
+
+
+async def test_fetch_versions_sends_credentials_embedded_in_the_index_url(
+    httpx_mock,
+):
+    httpx_mock.add_response(
+        url="https://internal.example.com/pypi/foo/json",
+        json={"info": {}, "releases": {}},
+    )
+
+    async with httpx.AsyncClient() as client:
+        await fetch_versions(
+            client,
+            "foo",
+            index_url="https://user:pass@internal.example.com",
+        )
+
+    request = httpx_mock.get_requests()[0]
+    # credentials are sent as an Authorization header, never left in the
+    # request URL itself (which could otherwise end up in logs/errors)
+    assert "user:pass@" not in str(request.url)
+    assert request.headers["authorization"] == "Basic dXNlcjpwYXNz"
+
+
+async def test_fetch_versions_omits_authorization_header_without_credentials(
+    httpx_mock,
+):
+    httpx_mock.add_response(
+        url="https://pypi.org/pypi/foo/json",
+        json={"info": {}, "releases": {}},
+    )
+
+    async with httpx.AsyncClient() as client:
+        await fetch_versions(client, "foo")
+
+    request = httpx_mock.get_requests()[0]
+    assert "authorization" not in request.headers
+
+
+async def test_fetch_versions_uses_a_custom_timeout(httpx_mock):
+    httpx_mock.add_response(
+        url="https://pypi.org/pypi/foo/json",
+        json={"info": {}, "releases": {}},
+    )
+
+    async with httpx.AsyncClient() as client:
+        info = await fetch_versions(client, "foo", timeout=42.0)
+
+    assert info.error is None
+
+
 def test_extract_license_prefers_short_spdx_style_license():
     assert _extract_license({"license": "MIT"}) == "MIT"
 

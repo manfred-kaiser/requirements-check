@@ -654,7 +654,9 @@ def test_parse_pylock_toml_flags_local_directory_source_as_unsupported(tmp_path)
     assert deps[0].raw_line == "localpkg @ ../localpkg"
 
 
-def test_parse_pylock_toml_flags_archive_source_without_version_as_unsupported(tmp_path):
+def test_parse_pylock_toml_flags_archive_source_without_version_as_unsupported(
+    tmp_path,
+):
     path = _write_pylock(
         tmp_path,
         """
@@ -674,7 +676,9 @@ def test_parse_pylock_toml_flags_archive_source_without_version_as_unsupported(t
     assert deps[0].raw_line == "archived @ https://example.com/archived.tar.gz"
 
 
-def test_parse_pylock_toml_handles_a_version_less_package_without_a_known_source(tmp_path):
+def test_parse_pylock_toml_handles_a_version_less_package_without_a_known_source(
+    tmp_path,
+):
     path = _write_pylock(
         tmp_path,
         """

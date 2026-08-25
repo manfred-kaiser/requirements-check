@@ -1,9 +1,15 @@
 """Unit tests for requirements_check.analyzer, with mocked HTTP responses."""
 
+import shutil
+import subprocess
+
+import httpx
+import pytest
 from packaging.version import Version
 
 from requirements_check.analyzer import (
     Analyzer,
+    NetworkOptions,
     _best_suggestions,
     _declared_runtime_dependencies,
     _is_compatible,
@@ -850,3 +856,108 @@ async def test_analyze_leaves_a_single_source_url_requirement_unsupported(
     assert dep.update_level == UpdateLevel.UNSUPPORTED
     assert dep.sources == ["broken"]
     assert dep.source_specifiers == {}
+
+
+async def test_analyze_uses_a_custom_index_url(tmp_path, httpx_mock):
+    path = _write(tmp_path, "foo==1.0.0\n")
+
+    httpx_mock.add_response(
+        url="https://internal.example.com/pypi/foo/json",
+        json={"info": {}, "releases": _releases("1.0.0")},
+    )
+    httpx_mock.add_response(
+        url="https://internal.example.com/pypi/foo/1.0.0/json",
+        json={"info": {}, "releases": _releases("1.0.0")},
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+
+    result = await Analyzer(
+        path,
+        network=NetworkOptions(index_url="https://internal.example.com"),
+    ).analyze()
+
+    assert result.dependencies[0].error is None
+
+
+async def test_analyze_never_sends_client_cert_to_osv(
+    tmp_path, httpx_mock, monkeypatch
+):
+    # A TLS client cert is only ever *presented* if the server requests one
+    # during the handshake, but it's still kept off the client that talks
+    # to OSV.dev on principle -- verified structurally here (two distinct
+    # httpx.AsyncClient constructions, `cert` set on exactly one), since a
+    # mocked transport bypasses the real TLS handshake entirely and
+    # wouldn't observably differ either way.
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        pytest.skip("openssl not available to generate a throwaway test cert")
+    key_path = tmp_path / "key.pem"
+    cert_path = tmp_path / "cert.pem"
+    subprocess.run(  # noqa: S603
+        [
+            openssl,
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-keyout",
+            str(key_path),
+            "-out",
+            str(cert_path),
+            "-days",
+            "1",
+            "-nodes",
+            "-subj",
+            "/CN=test",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    combined_path = tmp_path / "client.pem"
+    combined_path.write_text(key_path.read_text() + cert_path.read_text())
+
+    path = _write(tmp_path, "foo==1.0.0\n")
+    _mock_pypi(
+        httpx_mock, "foo", {"releases": _releases("1.0.0")}, pinned_version="1.0.0"
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+
+    seen_certs = []
+    real_init = httpx.AsyncClient.__init__
+
+    def spying_init(self, *args, cert=None, **kwargs):
+        seen_certs.append(cert)
+        real_init(self, *args, cert=cert, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", spying_init)
+
+    await Analyzer(
+        path,
+        network=NetworkOptions(client_cert=str(combined_path)),
+    ).analyze()
+
+    assert len(seen_certs) == 2  # noqa: PLR2004
+    assert str(combined_path) in seen_certs
+    assert None in seen_certs
+
+
+async def test_analyze_uses_a_custom_timeout(tmp_path, httpx_mock):
+    path = _write(tmp_path, "foo==1.0.0\n")
+
+    _mock_pypi(
+        httpx_mock, "foo", {"releases": _releases("1.0.0")}, pinned_version="1.0.0"
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+
+    result = await Analyzer(path, network=NetworkOptions(timeout=42.0)).analyze()
+
+    assert result.dependencies[0].error is None

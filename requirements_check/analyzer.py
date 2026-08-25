@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -21,7 +22,7 @@ from .parser import (
     parse_dependencies,
     parse_pyproject_extra,
 )
-from .pypi import fetch_versions
+from .pypi import DEFAULT_INDEX_URL, DEFAULT_TIMEOUT, fetch_versions
 from .security import check_vulnerabilities
 
 if TYPE_CHECKING:
@@ -415,6 +416,25 @@ def _summarize_vulnerabilities(dep: Dependency) -> None:
         dep.vulnerability_fix_level = UpdateLevel.PATCH
 
 
+@dataclass
+class NetworkOptions:
+    """HTTP-transport settings for `Analyzer`'s PyPI-index and OSV.dev requests.
+
+    `proxy`/`ca_bundle`/`timeout` apply to both requests -- typically needed
+    uniformly for *all* outbound traffic to leave a network at all (a
+    corporate intercepting proxy, its CA). `index_url`/`client_cert` apply
+    only to the PyPI-index request: a TLS client cert authenticates you to
+    one specific private index, not to OSV.dev, so it's kept off that
+    client entirely rather than merely unused there (see `Analyzer.analyze()`).
+    """
+
+    proxy: str | None = None
+    ca_bundle: str | None = None
+    timeout: float = DEFAULT_TIMEOUT
+    index_url: str = DEFAULT_INDEX_URL
+    client_cert: str | None = None
+
+
 class Analyzer:
     """Checks a requirements.txt file for outdated dependencies and vulnerabilities."""
 
@@ -426,9 +446,8 @@ class Analyzer:
         check_transitive: bool = True,
         constraints_path: str | Path | None = None,
         python_version: str | None = None,
-        proxy: str | None = None,
-        ca_bundle: str | None = None,
         extras: list[str] | None = None,
+        network: NetworkOptions | None = None,
     ) -> None:
         """Configure the analyzer; nothing is fetched until analyze() runs.
 
@@ -442,6 +461,11 @@ class Analyzer:
         core dependencies. A package declared in multiple groups is merged
         into one row; conflicting requirements across groups are reported
         as an error on that row rather than silently picking one.
+
+        `network` bundles the PyPI-index/OSV.dev HTTP-transport settings
+        (proxy, CA bundle, timeout, index URL, client cert) -- see
+        `NetworkOptions`. Defaults to `NetworkOptions()` (PyPI itself, no
+        proxy/client cert, the default timeout) when not given.
         """
         self.requirements_path = requirements_path
         self.check_security = check_security
@@ -451,9 +475,8 @@ class Analyzer:
             python_version
             or f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         )
-        self.proxy = proxy
-        self.verify: str | bool = ca_bundle or True
         self.extras = extras or []
+        self.network = network or NetworkOptions()
 
     def _load_constraints(self) -> dict[str, SpecifierSet]:
         # No implicit sibling-file discovery (no scanning the directory for
@@ -491,15 +514,41 @@ class Analyzer:
             dep for dep in dependencies if dep.update_level != UpdateLevel.UNSUPPORTED
         ]
 
-        async with httpx.AsyncClient(proxy=self.proxy, verify=self.verify) as client:
+        # Two separate clients, not one shared: `client_cert` (like pip's
+        # own --client-cert, for a private index requiring mTLS) belongs
+        # only on the one that actually talks to that index -- httpx has no
+        # per-request cert override (unlike auth/timeout), so keeping OSV.dev
+        # off it means a second client, not a shared one with extra request
+        # kwargs. proxy/verify still apply to both: those are typically
+        # needed for *all* outbound traffic to leave a network at all (a
+        # corporate intercepting proxy, its CA), not just the index.
+        verify: str | bool = self.network.ca_bundle or True
+        async with (
+            httpx.AsyncClient(
+                proxy=self.network.proxy,
+                verify=verify,
+                cert=self.network.client_cert,
+            ) as pypi_client,
+            httpx.AsyncClient(proxy=self.network.proxy, verify=verify) as osv_client,
+        ):
             pypi_coro = asyncio.gather(
                 *(
-                    fetch_versions(client, dep.name, dep.pinned_version)
+                    fetch_versions(
+                        pypi_client,
+                        dep.name,
+                        dep.pinned_version,
+                        index_url=self.network.index_url,
+                        timeout=self.network.timeout,
+                    )
                     for dep in checkable
                 ),
             )
             security_coro = (
-                check_vulnerabilities(client, checkable)
+                check_vulnerabilities(
+                    osv_client,
+                    checkable,
+                    timeout=self.network.timeout,
+                )
                 if self.check_security
                 else _empty_vuln_map()
             )

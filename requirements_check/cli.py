@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 
 from rich.console import Console
 
-from .analyzer import Analyzer
+from .analyzer import Analyzer, NetworkOptions
 from .parser import PyprojectTomlError, RequirementsFileError, is_pyproject_toml
+from .pypi import DEFAULT_INDEX_URL, DEFAULT_TIMEOUT
 from .report import render_html, render_json, render_table, render_vulnerability_details
 from .sarif import render_sarif
 from .sbom import render_cyclonedx
@@ -97,6 +98,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "checks; defaults to the running interpreter's version",
     )
     parser.add_argument(
+        "--index-url",
+        help="Base URL of a PyPI JSON API-compatible index to query instead "
+        "of pypi.org (like pip's own --index-url, but the target must serve "
+        "the same JSON API shape, not just the Simple Repository API)",
+    )
+    parser.add_argument(
         "--proxy",
         help="HTTP(S) proxy URL to use for PyPI/OSV requests "
         "(overrides HTTP_PROXY/HTTPS_PROXY env vars)",
@@ -105,6 +112,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "--ca-bundle",
         help="Path to a custom CA bundle file for TLS verification "
         "(e.g. for corporate TLS-intercepting proxies)",
+    )
+    parser.add_argument(
+        "--client-cert",
+        help="Path to a client SSL certificate for --index-url (like pip's "
+        "own --client-cert: a single file containing both the private key "
+        "and certificate in PEM format), for a private index requiring "
+        "mTLS; never sent to the separate OSV.dev vulnerability check",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_TIMEOUT,
+        help=f"Socket timeout in seconds for PyPI/OSV requests (default: {DEFAULT_TIMEOUT})",
     )
     parser.add_argument(
         "--no-color",
@@ -179,15 +199,21 @@ def main(argv: list[str] | None = None) -> None:
         )
         raise SystemExit(EXIT_USAGE_ERROR)
 
+    network = NetworkOptions(
+        proxy=args.proxy,
+        ca_bundle=args.ca_bundle,
+        timeout=args.timeout,
+        index_url=args.index_url or DEFAULT_INDEX_URL,
+        client_cert=args.client_cert,
+    )
     analyzer = Analyzer(
         args.file,
         check_security=not args.no_security,
         check_transitive=not args.no_transitive_check,
         constraints_path=args.constraints,
         python_version=args.python_version,
-        proxy=args.proxy,
-        ca_bundle=args.ca_bundle,
         extras=args.extra,
+        network=network,
     )
     try:
         result = analyzer.analyze_sync()

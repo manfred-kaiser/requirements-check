@@ -156,6 +156,10 @@ ignore = [
     "D203",    # one-blank-line-before-class
     "D213",    # multi-line-summary-second-line
     "E501",    # Line too long
+    "ASYNC109", # a `timeout` parameter here is always passed straight through
+                # to httpx's own per-request timeout (pypi.py, security.py) --
+                # never reimplemented cancellation logic the rule actually
+                # guards against (asyncio.timeout() is for that instead).
 ]
 
 [tool.ruff.lint.pylint]
