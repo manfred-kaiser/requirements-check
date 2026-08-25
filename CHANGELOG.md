@@ -7,8 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pylock.toml` support**: reads a [PEP 751](https://peps.python.org/pep-0751/)
+  `pylock.toml` lock file as `FILE`, auto-detected by content (a string
+  `lock-version` plus a `packages` array), no flag needed — same as the
+  existing CycloneDX SBOM and `pyproject.toml` auto-detection. Each
+  `[[packages]]` entry becomes one row, keyed on `packages.name`/
+  `packages.version`. A package resolved from a VCS or local-directory
+  source tree has no recorded version per the spec and is reported
+  `unsupported`, the same treatment a plain `requirements.txt` gives a
+  VCS/direct-URL requirement.
+
 ### Fixed
 
+- `is_pyproject_toml()` raised an unhandled `UnicodeDecodeError` (instead of
+  returning `False`) on a file that isn't valid UTF-8 — e.g. a binary file
+  passed to `FILE` by mistake — surfacing as a raw Python traceback instead
+  of a clean CLI error. `main()` now catches it and prints
+  `error: FILE is not valid UTF-8 text`. Found while verifying the new
+  `pylock.toml` detector's own error handling.
 - Hash-pinned `requirements.txt` files (`pip-compile --generate-hashes`, or
   `pip lock`'s hash-format conversion) were silently unparseable: every
   package came back `unsupported (Could not parse requirement line)`, with

@@ -32,6 +32,21 @@ def test_main_exits_with_usage_error_when_file_is_missing(tmp_path, capsys):
     assert "not found" in capsys.readouterr().err
 
 
+def test_main_exits_with_usage_error_for_binary_input(tmp_path, capsys):
+    # A file that isn't valid UTF-8 (e.g. a genuinely binary file passed by
+    # mistake) can't be any supported format -- format auto-detection reads
+    # every candidate format as text, so this must surface as a clean usage
+    # error, not an unhandled UnicodeDecodeError traceback.
+    path = tmp_path / "not-text.bin"
+    path.write_bytes(b"\x89PNG\x0d\x0a\x1a\x0a\x00\x01\x02\xff\xfe")
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path)])
+
+    assert exc_info.value.code == EXIT_USAGE_ERROR
+    assert "not valid UTF-8" in capsys.readouterr().err
+
+
 def test_main_exits_with_usage_error_for_dynamic_pyproject_dependencies(
     tmp_path,
     capsys,

@@ -10,10 +10,12 @@ from requirements_check.parser import (
     DynamicDependenciesError,
     UnknownExtraError,
     is_cyclonedx_sbom,
+    is_pylock_toml,
     is_pyproject_toml,
     parse_constraints,
     parse_cyclonedx_sbom,
     parse_dependencies,
+    parse_pylock_toml,
     parse_pyproject_extra,
     parse_pyproject_toml,
     parse_requirements,
@@ -304,6 +306,244 @@ def test_parse_dependencies_auto_detects_sbom_vs_requirements(tmp_path):
     assert [dep.name for dep in parse_dependencies(txt_path)] == ["bar"]
 
 
+def _write_pylock(tmp_path, content):
+    path = tmp_path / "pylock.toml"
+    path.write_text(content)
+    return path
+
+
+def test_is_pylock_toml_detects_a_valid_pylock(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "foo"
+        version = "1.0.0"
+        """,
+    )
+    assert is_pylock_toml(path) is True
+
+
+def test_is_pylock_toml_rejects_a_pyproject_toml(tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        """
+        [project]
+        name = "example"
+        dependencies = []
+        """,
+    )
+    assert is_pylock_toml(path) is False
+
+
+def test_is_pylock_toml_rejects_a_plain_requirements_txt(tmp_path):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    assert is_pylock_toml(path) is False
+
+
+def test_is_pylock_toml_rejects_malformed_toml(tmp_path):
+    path = tmp_path / "broken.toml"
+    path.write_text("this is not [valid toml")
+    assert is_pylock_toml(path) is False
+
+
+def test_is_pylock_toml_rejects_a_missing_file(tmp_path):
+    assert is_pylock_toml(tmp_path / "does-not-exist.toml") is False
+
+
+def test_is_pylock_toml_rejects_binary_content(tmp_path):
+    path = tmp_path / "not-text.bin"
+    path.write_bytes(b"\x89PNG\x0d\x0a\x1a\x0a\x00\x01\x02\xff\xfe")
+    assert is_pylock_toml(path) is False
+
+
+def test_parse_pylock_toml_extracts_pinned_packages(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "requests"
+        version = "2.31.0"
+
+        [[packages.wheels]]
+        name = "requests-2.31.0-py3-none-any.whl"
+
+        [packages.wheels.hashes]
+        sha256 = "942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1"
+        """,
+    )
+    deps = parse_pylock_toml(path)
+    assert len(deps) == 1
+    assert deps[0].name == "requests"
+    assert deps[0].pinned_version == "2.31.0"
+    assert deps[0].update_level == UpdateLevel.NONE
+    assert deps[0].raw_line == "requests==2.31.0"
+
+
+def test_parse_pylock_toml_handles_multiple_packages(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "foo"
+        version = "1.0.0"
+
+        [[packages]]
+        name = "bar"
+        version = "2.0.0"
+        """,
+    )
+    deps = parse_pylock_toml(path)
+    assert [dep.name for dep in deps] == ["foo", "bar"]
+    assert [dep.pinned_version for dep in deps] == ["1.0.0", "2.0.0"]
+
+
+def test_parse_pylock_toml_skips_packages_without_a_name(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        version = "1.0.0"
+        """,
+    )
+    assert parse_pylock_toml(path) == []
+
+
+def test_parse_pylock_toml_flags_vcs_source_as_unsupported(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "mytool"
+
+        [packages.vcs]
+        type = "git"
+        url = "https://github.com/example/mytool.git"
+        commit-id = "abcdef1234567890abcdef1234567890abcdef12"
+        """,
+    )
+    deps = parse_pylock_toml(path)
+    assert len(deps) == 1
+    assert deps[0].name == "mytool"
+    assert deps[0].pinned_version is None
+    assert deps[0].update_level == UpdateLevel.UNSUPPORTED
+    assert "VCS" in deps[0].error
+    assert deps[0].raw_line == "mytool @ https://github.com/example/mytool.git"
+
+
+def test_parse_pylock_toml_flags_vcs_source_without_url_using_path(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "mytool"
+
+        [packages.vcs]
+        type = "git"
+        path = "../mytool-checkout"
+        commit-id = "abcdef1234567890abcdef1234567890abcdef12"
+        """,
+    )
+    deps = parse_pylock_toml(path)
+    assert deps[0].raw_line == "mytool @ ../mytool-checkout"
+
+
+def test_parse_pylock_toml_flags_local_directory_source_as_unsupported(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "localpkg"
+
+        [packages.directory]
+        path = "../localpkg"
+        """,
+    )
+    deps = parse_pylock_toml(path)
+    assert len(deps) == 1
+    assert deps[0].update_level == UpdateLevel.UNSUPPORTED
+    assert "local directory" in deps[0].error
+    assert deps[0].raw_line == "localpkg @ ../localpkg"
+
+
+def test_parse_pylock_toml_flags_archive_source_without_version_as_unsupported(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "archived"
+
+        [packages.archive]
+        url = "https://example.com/archived.tar.gz"
+        """,
+    )
+    deps = parse_pylock_toml(path)
+    assert deps[0].update_level == UpdateLevel.UNSUPPORTED
+    assert "archive" in deps[0].error
+    assert deps[0].raw_line == "archived @ https://example.com/archived.tar.gz"
+
+
+def test_parse_pylock_toml_handles_a_version_less_package_without_a_known_source(tmp_path):
+    path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "mystery"
+        """,
+    )
+    deps = parse_pylock_toml(path)
+    assert len(deps) == 1
+    assert deps[0].name == "mystery"
+    assert deps[0].pinned_version is None
+    assert deps[0].update_level == UpdateLevel.UNSUPPORTED
+    assert deps[0].raw_line == "mystery"
+
+
+def test_parse_dependencies_auto_detects_pylock_toml(tmp_path):
+    pylock_path = _write_pylock(
+        tmp_path,
+        """
+        lock-version = "1.0"
+        created-by = "pip"
+
+        [[packages]]
+        name = "foo"
+        version = "1.0.0"
+        """,
+    )
+    txt_path = _write(tmp_path, "bar==2.0.0\n")
+
+    assert [dep.name for dep in parse_dependencies(pylock_path)] == ["foo"]
+    assert [dep.name for dep in parse_dependencies(txt_path)] == ["bar"]
+
+
 def _write_pyproject(tmp_path, content):
     path = tmp_path / "pyproject.toml"
     path.write_text(content)
@@ -327,6 +567,12 @@ def test_is_pyproject_toml_rejects_toml_without_a_project_table(tmp_path):
 
 def test_is_pyproject_toml_rejects_malformed_toml(tmp_path):
     path = _write_pyproject(tmp_path, "not valid [[[ toml")
+    assert is_pyproject_toml(path) is False
+
+
+def test_is_pyproject_toml_rejects_binary_content(tmp_path):
+    path = tmp_path / "not-text.bin"
+    path.write_bytes(b"\x89PNG\x0d\x0a\x1a\x0a\x00\x01\x02\xff\xfe")
     assert is_pyproject_toml(path) is False
 
 

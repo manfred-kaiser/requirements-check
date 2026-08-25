@@ -142,7 +142,7 @@ def is_pyproject_toml(path: str | Path) -> bool:
     try:
         with Path(path).open("rb") as handle:
             data = tomllib.load(handle)
-    except (tomllib.TOMLDecodeError, OSError):
+    except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError):
         return False
     return isinstance(data.get("project"), dict)
 
@@ -332,6 +332,90 @@ def parse_constraints(path: str | Path) -> dict[str, SpecifierSet]:
     )
 
 
+def is_pylock_toml(path: str | Path) -> bool:
+    """Whether `path` looks like a PEP 751 pylock.toml rather than a pyproject.toml."""
+    try:
+        with Path(path).open("rb") as handle:
+            data = tomllib.load(handle)
+    except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError):
+        return False
+    return isinstance(data.get("lock-version"), str) and isinstance(
+        data.get("packages"),
+        list,
+    )
+
+
+def _pylock_source_location(pkg: dict[str, object]) -> tuple[str, str]:
+    """Describe a version-less package's source, for its Dependency's raw_line/error.
+
+    `packages.version` is absent exactly when the package was resolved from
+    a source tree (`packages.vcs`/`packages.directory`) or, more rarely, a
+    source archive without a known version -- mutually-exclusive tables per
+    PEP 751, checked in the order the spec lists them.
+    """
+    vcs = pkg.get("vcs")
+    if isinstance(vcs, dict):
+        return "VCS", str(vcs.get("url") or vcs.get("path") or "")
+    directory = pkg.get("directory")
+    if isinstance(directory, dict):
+        return "local directory", str(directory.get("path") or "")
+    archive = pkg.get("archive")
+    if isinstance(archive, dict):
+        return "archive", str(archive.get("url") or archive.get("path") or "")
+    return "unknown", ""
+
+
+def parse_pylock_toml(path: str | Path) -> list[Dependency]:
+    """Parse a PEP 751 pylock.toml's locked packages into Dependency records.
+
+    Each `[[packages]]` entry becomes one row, keyed on `packages.name` with
+    `packages.version` as the pinned version. A package resolved from a
+    version-controlled or local-directory source tree has no `version` per
+    the spec ("MUST NOT be included when it cannot be guaranteed to be
+    consistent with the code used") and is reported `unsupported`, the same
+    treatment a plain requirements.txt gives a VCS/direct-URL requirement.
+
+    A package MAY legitimately appear more than once with a different
+    `packages.marker` for different target environments (e.g. per-platform
+    wheel sets that narrow to one at install time) -- each becomes its own
+    row here; this doesn't evaluate markers against a target environment,
+    so such a lock file may show more rows than packages actually installed
+    in any one environment.
+    """
+    with Path(path).open("rb") as handle:
+        data = tomllib.load(handle)
+
+    dependencies: list[Dependency] = []
+    for pkg in data.get("packages", []):
+        name = pkg.get("name")
+        if not name:
+            continue
+
+        version = pkg.get("version")
+        if version is not None:
+            dependencies.append(
+                Dependency(
+                    name=name,
+                    raw_line=f"{name}=={version}",
+                    pinned_version=version,
+                ),
+            )
+            continue
+
+        source, location = _pylock_source_location(pkg)
+        dependencies.append(
+            Dependency(
+                name=name,
+                raw_line=f"{name} @ {location}" if location else name,
+                pinned_version=None,
+                update_level=UpdateLevel.UNSUPPORTED,
+                error=f"{source} source, no recorded version -- not version-checkable",
+            ),
+        )
+
+    return dependencies
+
+
 def _load_json(path: str | Path) -> object:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -376,9 +460,11 @@ def parse_cyclonedx_sbom(path: str | Path) -> list[Dependency]:
 
 
 def parse_dependencies(path: str | Path) -> list[Dependency]:
-    """Parse `path` as a CycloneDX SBOM, a pyproject.toml, or a plain requirements.txt."""
+    """Parse `path` as a CycloneDX SBOM, a pylock.toml, a pyproject.toml, or a requirements.txt."""
     if is_cyclonedx_sbom(path):
         return parse_cyclonedx_sbom(path)
+    if is_pylock_toml(path):
+        return parse_pylock_toml(path)
     if is_pyproject_toml(path):
         return parse_pyproject_toml(path)
     return parse_requirements(path)

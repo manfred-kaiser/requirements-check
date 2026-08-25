@@ -60,7 +60,7 @@ requirements-check --list-vulnerabilities
 requirements-check [FILE] [OPTIONS]
 ```
 
-`FILE` — path to the `requirements.txt` file to check (default: `requirements.txt` in the current directory). A [CycloneDX SBOM](#sbom-software-bill-of-materials) or a [`pyproject.toml`](#pyprojecttoml) is also accepted here and auto-detected.
+`FILE` — path to the `requirements.txt` file to check (default: `requirements.txt` in the current directory). A [CycloneDX SBOM](#sbom-software-bill-of-materials), a [`pyproject.toml`](#pyprojecttoml), or a [PEP 751 `pylock.toml`](https://peps.python.org/pep-0751/) is also accepted here and auto-detected.
 
 | Option                      | Description                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------- |
@@ -406,7 +406,8 @@ Two GET requests per pinned dependency to `pypi.org` (not one): PyPI's unversion
 
 ## Limitations
 
-- Supported input formats: `requirements.txt` (pip's plain `name==version` / PEP 508 format), a [PEP 621 `pyproject.toml`](#pyprojecttoml)'s direct dependencies, and CycloneDX SBOMs — not `Pipfile`/`Pipfile.lock`, `poetry.lock`, or `uv.lock` directly. Export or compile those to a `requirements.txt` first (e.g. `poetry export`, `uv export --format requirements-txt`).
+- Supported input formats: `requirements.txt` (pip's plain `name==version` / PEP 508 format, including hash-pinned files from `pip-compile --generate-hashes` or `pip lock`'s hash-format conversion), a [PEP 621 `pyproject.toml`](#pyprojecttoml)'s direct dependencies, [PEP 751 `pylock.toml`](https://peps.python.org/pep-0751/) lock files, and CycloneDX SBOMs — not `Pipfile`/`Pipfile.lock`, `poetry.lock`, or `uv.lock` directly. Export or compile those to a `requirements.txt` first (e.g. `poetry export`, `uv export --format requirements-txt`).
+- A `pylock.toml` package resolved from a VCS or local-directory source tree has no recorded version (per the spec, since it "cannot be guaranteed to be consistent with the code used") and is reported `unsupported`, the same treatment a plain requirements.txt gives a VCS/direct-URL requirement. A package listed more than once with different `marker`s for different target environments is not resolved against any particular environment — every entry becomes its own row.
 - A `pyproject.toml` with `dynamic = ["dependencies"]` can only be read statically when it uses the [`hatch-requirements-txt`](https://github.com/repo-helper/hatch-requirements-txt) plugin's convention (see [pyproject.toml](#pyprojecttoml)) — any other dynamic-metadata hook (a custom one, `setuptools`' own dynamic tables, etc.) isn't resolved and produces an error rather than a silent empty result.
 - Sibling-lock detection (see [How it works](#how-it-works)) only catches locks where the locking package is *also* in the file being checked — a lock coming from a deeper transitive dependency that isn't listed stays invisible, same limitation as the transitive-coverage check.
 - `--extra` conflict detection checks whether *some* available PyPI release satisfies the combined requirements across groups — it isn't a full dependency resolver, so it won't catch conflicts that only emerge from *other* transitive constraints.

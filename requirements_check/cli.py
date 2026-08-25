@@ -197,6 +197,9 @@ def main(argv: list[str] | None = None) -> None:
     except PyprojectTomlError as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(EXIT_USAGE_ERROR) from None
+    except UnicodeDecodeError:
+        print(f"error: {args.file} is not valid UTF-8 text", file=sys.stderr)
+        raise SystemExit(EXIT_USAGE_ERROR) from None
 
     output_path = Path(args.output) if args.output else None
     _write_output(result, args, output_path)
