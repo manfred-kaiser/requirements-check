@@ -156,6 +156,8 @@ ignore = [
     "D203",    # one-blank-line-before-class
     "D213",    # multi-line-summary-second-line
     "E501",    # Line too long
+    "CPY001",  # Missing copyright notice: the copyright is stated once, in LICENSE,
+               # not repeated in every file (newer ruff versions flag this by default).
     "ASYNC109", # a `timeout` parameter here is always passed straight through
                 # to httpx's own per-request timeout (pypi.py, security.py) --
                 # never reimplemented cancellation logic the rule actually

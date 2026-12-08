@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CI lint passes with current ruff again**: the copyright-notice rule
+  (`CPY001`) that newer ruff versions enable is ignored, since the copyright is
+  stated in `LICENSE`.
 - **The fix for a vulnerability is the end of the interval that contains the
   pinned version.** One OSV range can hold several `introduced`/`fixed` pairs
   (Django: 1.11, 2.2, 3.0 in one range); the last pair was used for every
