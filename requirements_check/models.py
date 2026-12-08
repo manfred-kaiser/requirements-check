@@ -18,6 +18,7 @@ class UpdateLevel(StrEnum):
     UNSUPPORTED = "unsupported"
     NOT_FOUND = "not_found"
     NO_FIX = "no_fix"
+    NOT_CHECKED = "not_checked"
 
 
 @dataclass
@@ -105,12 +106,16 @@ class AnalysisResult:
 
     dependencies: list[Dependency]
     missing_transitive_dependencies: list[str] = field(default_factory=list)
+    # Where the vulnerability data came from ("OSV.dev", or the local database
+    # with its date); None if the vulnerability check was switched off.
+    vulnerability_source: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable representation of this result."""
         return {
             "dependencies": [dep.to_dict() for dep in self.dependencies],
             "missing_transitive_dependencies": self.missing_transitive_dependencies,
+            "vulnerability_source": self.vulnerability_source,
         }
 
     @property

@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 from rich.console import Console
 
-from .analyzer import Analyzer, NetworkOptions
+from .analyzer import Analyzer, DatabaseOptions, NetworkOptions
+from .osvdb import (
+    DEFAULT_DATABASE_URL,
+    DEFAULT_MAX_AGE_DAYS,
+    OsvDatabaseError,
+    download_database,
+)
 from .parser import PyprojectTomlError, RequirementsFileError, is_pyproject_toml
 from .pypi import DEFAULT_INDEX_URL, DEFAULT_TIMEOUT
 from .report import render_html, render_json, render_table, render_vulnerability_details
@@ -136,6 +145,41 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"Socket timeout in seconds for PyPI/OSV requests (default: {DEFAULT_TIMEOUT})",
     )
     parser.add_argument(
+        "--osv-db",
+        metavar="PATH",
+        help="Check vulnerabilities against a downloaded OSV database instead "
+        "of querying OSV.dev: the PyPI all.zip archive "
+        f"({DEFAULT_DATABASE_URL}) or a directory of extracted OSV *.json records",
+    )
+    parser.add_argument(
+        "--osv-db-update",
+        action="store_true",
+        help="Download or refresh the --osv-db archive first (conditional "
+        "request; a failed update keeps the existing file)",
+    )
+    parser.add_argument(
+        "--osv-db-url",
+        metavar="URL",
+        help="Where --osv-db-update downloads from, e.g. a mirror or an "
+        "Artifactory remote repository for the OSV bucket "
+        f"(default: {DEFAULT_DATABASE_URL}); user:pass@ is sent as HTTP Basic Auth",
+    )
+    parser.add_argument(
+        "--osv-db-max-age",
+        type=float,
+        default=DEFAULT_MAX_AGE_DAYS,
+        metavar="DAYS",
+        help="Refuse an --osv-db whose newest record is older than this many "
+        f"days, since an old database reports vulnerable versions as clean "
+        f"(default: {DEFAULT_MAX_AGE_DAYS:g}; 0 turns the check off)",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Make no network request at all: needs --osv-db, checks "
+        "vulnerabilities only (no update information, no transitive check)",
+    )
+    parser.add_argument(
         "--no-color",
         action="store_true",
         help="Disable colored/styled table output (also honors the NO_COLOR env var)",
@@ -197,6 +241,83 @@ def _write_output(
         print(f"Wrote report to {output_path}", file=sys.stderr)
 
 
+def _database_option_error(args: argparse.Namespace) -> str | None:
+    """Describe an invalid combination of the OSV-database options, if any."""
+    has_db = args.osv_db is not None
+    problems = (
+        (not has_db and args.offline, "--offline needs --osv-db"),
+        (
+            not has_db and (args.osv_db_update or args.osv_db_url),
+            "--osv-db-update and --osv-db-url need --osv-db",
+        ),
+        (has_db and args.no_security, "--osv-db cannot be combined with --no-security"),
+        (
+            args.osv_db_url and not args.osv_db_update,
+            "--osv-db-url only applies together with --osv-db-update",
+        ),
+        (
+            args.offline and args.osv_db_update,
+            "--offline cannot be combined with --osv-db-update (it downloads)",
+        ),
+        (
+            args.osv_db_update and has_db and Path(args.osv_db).is_dir(),
+            "--osv-db-update needs --osv-db to be an archive file, not a directory",
+        ),
+        (args.osv_db_max_age < 0, "--osv-db-max-age cannot be negative"),
+    )
+    return next((message for failed, message in problems if failed), None)
+
+
+async def _update_database(args: argparse.Namespace) -> bool:
+    verify: str | bool = args.ca_bundle or True
+    async with httpx.AsyncClient(proxy=args.proxy, verify=verify) as client:
+        return await download_database(
+            client,
+            args.osv_db_url or DEFAULT_DATABASE_URL,
+            Path(args.osv_db),
+            timeout=args.timeout,
+        )
+
+
+def _refresh_database(args: argparse.Namespace) -> None:
+    """Run --osv-db-update; keep working with the existing file if it fails."""
+    try:
+        updated = asyncio.run(_update_database(args))
+    except OsvDatabaseError as exc:
+        if not Path(args.osv_db).exists():
+            print(f"error: {exc}", file=sys.stderr)
+            raise SystemExit(EXIT_USAGE_ERROR) from None
+        print(
+            f"warning: {exc}; using the existing {args.osv_db}",
+            file=sys.stderr,
+        )
+        return
+    print(
+        f"{'Updated' if updated else 'Already current:'} {args.osv_db}",
+        file=sys.stderr,
+    )
+
+
+def _prepare_database(args: argparse.Namespace) -> None:
+    """Validate the OSV-database options and run --osv-db-update."""
+    error = _database_option_error(args)
+    if error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(EXIT_USAGE_ERROR)
+    if args.osv_db_update:
+        _refresh_database(args)
+
+
+def _database_options(args: argparse.Namespace) -> DatabaseOptions | None:
+    if args.osv_db is None:
+        return None
+    return DatabaseOptions(
+        path=Path(args.osv_db),
+        max_age=timedelta(days=args.osv_db_max_age) if args.osv_db_max_age else None,
+        offline=args.offline,
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     """Parse CLI arguments, run the analysis, and print the report."""
     args = _build_parser().parse_args(argv)
@@ -216,6 +337,8 @@ def main(argv: list[str] | None = None) -> None:
         )
         raise SystemExit(EXIT_USAGE_ERROR)
 
+    _prepare_database(args)
+
     network = NetworkOptions(
         proxy=args.proxy,
         ca_bundle=args.ca_bundle,
@@ -231,6 +354,7 @@ def main(argv: list[str] | None = None) -> None:
         python_version=args.python_version,
         extras=args.extra,
         network=network,
+        database=_database_options(args),
     )
     try:
         result = analyzer.analyze_sync()
@@ -238,6 +362,9 @@ def main(argv: list[str] | None = None) -> None:
         print(f"error: {args.file} not found", file=sys.stderr)
         raise SystemExit(EXIT_USAGE_ERROR) from None
     except (PyprojectTomlError, RequirementsFileError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(EXIT_USAGE_ERROR) from None
+    except OsvDatabaseError as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(EXIT_USAGE_ERROR) from None
     except UnicodeDecodeError:

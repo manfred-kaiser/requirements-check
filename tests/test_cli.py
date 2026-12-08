@@ -1,6 +1,7 @@
 """Unit tests for requirements_check.cli."""
 
 import json
+import zipfile
 
 import pytest
 
@@ -495,3 +496,221 @@ def test_main_rejects_fail_on_unchecked_without_a_security_check(
 
     assert exc_info.value.code == EXIT_USAGE_ERROR
     assert "--no-security" in capsys.readouterr().err
+
+
+def _osv_archive(tmp_path, modified="2099-01-01T00:00:00Z", name="all.zip"):
+    path = tmp_path / name
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "PYSEC-1.json",
+            json.dumps(
+                {
+                    "id": "PYSEC-1",
+                    "modified": modified,
+                    "summary": "a flaw",
+                    "affected": [
+                        {
+                            "package": {"name": "foo", "ecosystem": "PyPI"},
+                            "ranges": [
+                                {
+                                    "type": "ECOSYSTEM",
+                                    "events": [{"introduced": "0"}, {"fixed": "2.0"}],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ),
+        )
+    return path
+
+
+def test_main_offline_checks_against_the_database_without_any_request(
+    tmp_path,
+    httpx_mock,
+    capsys,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    archive = _osv_archive(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(
+            [
+                str(path),
+                "--osv-db",
+                str(archive),
+                "--offline",
+                "--json",
+                "--fail-on-vulnerability",
+            ],
+        )
+
+    assert exc_info.value.code == EXIT_VULNERABILITY_FOUND
+    assert httpx_mock.get_requests() == []
+    output = json.loads(capsys.readouterr().out)
+    assert output["vulnerability_source"].startswith("local OSV database ")
+    assert output["dependencies"][0]["vulnerabilities"][0]["id"] == "PYSEC-1"
+    assert output["dependencies"][0]["update_level"] == "not_checked"
+
+
+def test_main_table_names_the_vulnerability_source(tmp_path, capsys):
+    path = _write(tmp_path, "foo==2.0.0\n")
+    archive = _osv_archive(tmp_path)
+
+    main([str(path), "--osv-db", str(archive), "--offline", "--no-color"])
+
+    output = capsys.readouterr().out
+    assert "Vulnerability data:" in output
+    assert "offline" in output
+
+
+def test_main_refuses_a_stale_database_unless_the_limit_is_lifted(tmp_path, capsys):
+    path = _write(tmp_path, "foo==2.0.0\n")
+    archive = _osv_archive(tmp_path, modified="2020-01-01T00:00:00Z")
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path), "--osv-db", str(archive), "--offline"])
+    assert exc_info.value.code == EXIT_USAGE_ERROR
+    assert "out of date" in capsys.readouterr().err
+
+    main([str(path), "--osv-db", str(archive), "--offline", "--osv-db-max-age", "0"])
+
+
+def test_main_reports_a_database_that_cannot_be_read(tmp_path, capsys):
+    path = _write(tmp_path, "foo==1.0.0\n")
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path), "--osv-db", str(tmp_path / "missing.zip"), "--offline"])
+
+    assert exc_info.value.code == EXIT_USAGE_ERROR
+    assert "missing.zip not found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["--offline"], "--offline needs --osv-db"),
+        (["--osv-db-update"], "need --osv-db"),
+        (["--osv-db-url", "https://x.example/a.zip"], "need --osv-db"),
+        (["--osv-db", "DB", "--no-security"], "cannot be combined with --no-security"),
+        (
+            ["--osv-db", "DB", "--osv-db-url", "https://x.example/a.zip"],
+            "only applies together",
+        ),
+        (
+            ["--osv-db", "DB", "--offline", "--osv-db-update"],
+            "cannot be combined with --osv-db-update",
+        ),
+        (["--osv-db", "DIR", "--osv-db-update"], "not a directory"),
+        (["--osv-db", "DB", "--osv-db-max-age", "-1"], "cannot be negative"),
+    ],
+)
+def test_main_rejects_inconsistent_database_options(
+    tmp_path, capsys, arguments, message
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    arguments = [
+        str(_osv_archive(tmp_path)) if a == "DB" else str(tmp_path) if a == "DIR" else a
+        for a in arguments
+    ]
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path), *arguments])
+
+    assert exc_info.value.code == EXIT_USAGE_ERROR
+    assert message in capsys.readouterr().err
+
+
+def test_main_updates_the_database_before_checking(tmp_path, httpx_mock, capsys):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    source = _osv_archive(tmp_path, name="source.zip")
+    target = tmp_path / "all.zip"
+    httpx_mock.add_response(
+        url="https://mirror.example/osv/all.zip",
+        content=source.read_bytes(),
+    )
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": {"1.0.0": [{"yanked": False, "requires_python": None}]}},
+        pinned_version="1.0.0",
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(
+            [
+                str(path),
+                "--osv-db",
+                str(target),
+                "--osv-db-update",
+                "--osv-db-url",
+                "https://mirror.example/osv/all.zip",
+                "--fail-on-vulnerability",
+                "--no-color",
+            ],
+        )
+
+    assert exc_info.value.code == EXIT_VULNERABILITY_FOUND
+    assert f"Updated {target}" in capsys.readouterr().err
+    assert target.exists()
+
+
+def test_main_reports_an_already_current_database(tmp_path, httpx_mock, capsys):
+    path = _write(tmp_path, "foo==2.0.0\n")
+    target = _osv_archive(tmp_path)
+    (tmp_path / "all.zip.meta").write_text(json.dumps({"etag": '"abc"'}))
+    httpx_mock.add_response(
+        url="https://storage.googleapis.com/osv-vulnerabilities/PyPI/all.zip",
+        status_code=304,
+    )
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": {"2.0.0": [{"yanked": False, "requires_python": None}]}},
+        pinned_version="2.0.0",
+    )
+
+    main([str(path), "--osv-db", str(target), "--osv-db-update", "--no-color"])
+
+    assert "Already current:" in capsys.readouterr().err
+
+
+def test_main_keeps_the_existing_database_when_the_update_fails(
+    tmp_path,
+    httpx_mock,
+    capsys,
+):
+    path = _write(tmp_path, "foo==2.0.0\n")
+    target = _osv_archive(tmp_path)
+    httpx_mock.add_response(
+        url="https://storage.googleapis.com/osv-vulnerabilities/PyPI/all.zip",
+        status_code=503,
+    )
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": {"2.0.0": [{"yanked": False, "requires_python": None}]}},
+        pinned_version="2.0.0",
+    )
+
+    main([str(path), "--osv-db", str(target), "--osv-db-update", "--no-color"])
+
+    assert "warning: download of" in capsys.readouterr().err
+
+
+def test_main_fails_when_the_first_download_of_the_database_fails(
+    tmp_path,
+    httpx_mock,
+    capsys,
+):
+    path = _write(tmp_path, "foo==2.0.0\n")
+    httpx_mock.add_response(
+        url="https://storage.googleapis.com/osv-vulnerabilities/PyPI/all.zip",
+        status_code=503,
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path), "--osv-db", str(tmp_path / "new.zip"), "--osv-db-update"])
+
+    assert exc_info.value.code == EXIT_USAGE_ERROR
+    assert "error: download of" in capsys.readouterr().err

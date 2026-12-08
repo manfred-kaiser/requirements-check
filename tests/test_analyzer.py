@@ -1,7 +1,10 @@
 """Unit tests for requirements_check.analyzer, with mocked HTTP responses."""
 
+import json
 import shutil
 import subprocess
+import zipfile
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -9,6 +12,7 @@ from packaging.version import Version
 
 from requirements_check.analyzer import (
     Analyzer,
+    DatabaseOptions,
     NetworkOptions,
     _best_suggestions,
     _declared_runtime_dependencies,
@@ -17,6 +21,7 @@ from requirements_check.analyzer import (
     _marker_applies,
 )
 from requirements_check.models import UpdateLevel
+from requirements_check.osvdb import OsvDatabaseError
 from requirements_check.pypi import PackageInfo
 
 
@@ -1091,3 +1096,147 @@ async def test_analyze_leaves_a_checked_dependency_without_unchecked_reason(
 
 def test_is_unknown_version_cannot_judge_an_unparsable_pin():
     assert _is_unknown_version("not-a-version", PackageInfo(name="foo")) is False
+
+
+def _osv_archive(tmp_path, *records, modified="2099-01-01T00:00:00Z"):
+    """Write an OSV database archive holding `records` (id, package, events)."""
+    path = tmp_path / "all.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "ANCHOR-1.json",
+            json.dumps({"id": "ANCHOR-1", "modified": modified}),
+        )
+        for vuln_id, name, events in records:
+            archive.writestr(
+                f"{vuln_id}.json",
+                json.dumps(
+                    {
+                        "id": vuln_id,
+                        "modified": modified,
+                        "summary": "a flaw",
+                        "affected": [
+                            {
+                                "package": {"name": name, "ecosystem": "PyPI"},
+                                "ranges": [{"type": "ECOSYSTEM", "events": events}],
+                            },
+                        ],
+                    },
+                ),
+            )
+    return path
+
+
+_FIXED_IN_2 = [{"introduced": "0"}, {"fixed": "2.0"}]
+
+
+async def test_analyze_checks_vulnerabilities_against_a_local_database(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    archive = _osv_archive(tmp_path, ("PYSEC-1", "foo", _FIXED_IN_2))
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": _releases("1.0.0", "2.0.0")},
+        pinned_version="1.0.0",
+    )
+
+    result = await Analyzer(path, database=DatabaseOptions(archive)).analyze()
+
+    dep = result.dependencies[0]
+    assert [v.id for v in dep.vulnerabilities] == ["PYSEC-1"]
+    assert dep.minimum_safe_version == "2.0"
+    assert dep.latest_major == "2.0.0"
+    assert result.vulnerability_source.startswith("local OSV database ")
+    assert [r.url.host for r in httpx_mock.get_requests()] == ["pypi.org", "pypi.org"]
+
+
+async def test_analyze_offline_makes_no_request_and_skips_update_information(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\nbar==3.0.0\nbaz\n")
+    archive = _osv_archive(tmp_path, ("PYSEC-1", "foo", _FIXED_IN_2))
+
+    result = await Analyzer(
+        path,
+        database=DatabaseOptions(archive, offline=True),
+    ).analyze()
+    foo, bar, baz = result.dependencies
+
+    assert httpx_mock.get_requests() == []
+    assert [v.id for v in foo.vulnerabilities] == ["PYSEC-1"]
+    assert bar.vulnerabilities == []
+    assert foo.update_level == bar.update_level == UpdateLevel.NOT_CHECKED
+    assert foo.latest_major is None
+    assert foo.unchecked_reason is None
+    assert baz.unchecked_reason == "no pinned version"
+    assert result.missing_transitive_dependencies == []
+
+
+async def test_analyze_refuses_a_database_that_is_too_old(tmp_path):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    archive = _osv_archive(tmp_path, modified="2020-01-01T00:00:00Z")
+
+    analyzer = Analyzer(
+        path,
+        database=DatabaseOptions(archive, max_age=timedelta(days=7), offline=True),
+    )
+
+    with pytest.raises(OsvDatabaseError, match="out of date"):
+        await analyzer.analyze()
+
+
+async def test_analyze_marks_a_dependency_unchecked_when_the_database_cannot_judge_it(
+    tmp_path,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    archive = _osv_archive(
+        tmp_path,
+        ("PYSEC-1", "foo", [{"introduced": "0"}, {"fixed": "2.0-weird"}]),
+    )
+
+    result = await Analyzer(
+        path,
+        database=DatabaseOptions(archive, offline=True),
+    ).analyze()
+
+    assert "PYSEC-1 cannot be evaluated" in result.dependencies[0].unchecked_reason
+
+
+def test_offline_mode_needs_the_vulnerability_check(tmp_path):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    archive = _osv_archive(tmp_path)
+
+    with pytest.raises(ValueError, match="offline mode only checks vulnerabilities"):
+        Analyzer(
+            path, check_security=False, database=DatabaseOptions(archive, offline=True)
+        )
+
+
+async def test_analyze_names_osv_dev_as_the_source_unless_the_check_is_off(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": _releases("1.0.0")},
+        pinned_version="1.0.0",
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+    assert (await Analyzer(path).analyze()).vulnerability_source == "OSV.dev"
+
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": _releases("1.0.0")},
+        pinned_version="1.0.0",
+    )
+    result = await Analyzer(path, check_security=False).analyze()
+    assert result.vulnerability_source is None

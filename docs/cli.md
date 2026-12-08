@@ -20,6 +20,21 @@ requirements-check [FILE] [OPTIONS]
 `--fail-on-vulnerability`
 : Exit with status code `1` if any known vulnerability was found. Intended for CI pipelines.
 
+`--osv-db PATH`
+: Check vulnerabilities against a downloaded OSV database (the PyPI `all.zip` from `https://storage.googleapis.com/osv-vulnerabilities/PyPI/all.zip`, or a directory of extracted `*.json` records) instead of querying OSV.dev.
+
+`--osv-db-update`
+: Download or refresh the `--osv-db` archive before checking. The request is conditional and the file is only replaced by a complete, valid archive; if the update fails, the existing file is used and a warning is printed.
+
+`--osv-db-url URL`
+: Where `--osv-db-update` downloads from, for example a generic Artifactory remote repository for the OSV bucket. `user:pass@` in the URL is sent as HTTP Basic Auth.
+
+`--osv-db-max-age DAYS`
+: Refuse a database whose newest record is older than this many days (default 7, `0` turns the check off). An old database reports vulnerable versions as clean.
+
+`--offline`
+: Make no network request at all. Needs `--osv-db`; checks vulnerabilities only, without update information or the transitive check.
+
 `--fail-on-unchecked`
 : Exit with status code `3` if any dependency could not be checked for vulnerabilities: no pinned version, a version the index does not know, a failed OSV.dev lookup, or an unsupported requirement. With `--fail-on-vulnerability` too, a known vulnerability exits with `1` first. Cannot be combined with `--no-security`.
 

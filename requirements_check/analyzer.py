@@ -6,7 +6,7 @@ import asyncio
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 from packaging.markers import Marker, default_environment
@@ -16,6 +16,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from .models import AnalysisResult, Dependency, UpdateLevel
+from .osvdb import OsvDatabase, load_database
 from .parser import (
     is_pyproject_toml,
     parse_constraints,
@@ -26,6 +27,9 @@ from .pypi import DEFAULT_INDEX_URL, DEFAULT_TIMEOUT, fetch_versions
 from .security import VulnerabilityLookup, check_vulnerabilities
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+    from datetime import timedelta
+
     from .pypi import PackageInfo
 
 
@@ -465,6 +469,20 @@ class NetworkOptions:
     client_cert: str | None = None
 
 
+@dataclass
+class DatabaseOptions:
+    """Use a downloaded OSV database (see `osvdb`) instead of querying OSV.dev.
+
+    `max_age` makes `Analyzer.analyze()` raise `OsvDatabaseError` if the
+    newest record of the database is older. `offline` makes no network
+    request at all, so the update information of the index is left out.
+    """
+
+    path: Path
+    max_age: timedelta | None = None
+    offline: bool = False
+
+
 class Analyzer:
     """Checks a requirements.txt file for outdated dependencies and vulnerabilities."""
 
@@ -478,6 +496,7 @@ class Analyzer:
         python_version: str | None = None,
         extras: list[str] | None = None,
         network: NetworkOptions | None = None,
+        database: DatabaseOptions | None = None,
     ) -> None:
         """Configure the analyzer; nothing is fetched until analyze() runs.
 
@@ -496,7 +515,13 @@ class Analyzer:
         (proxy, CA bundle, timeout, index URL, client cert) -- see
         `NetworkOptions`. Defaults to `NetworkOptions()` (PyPI itself, no
         proxy/client cert, the default timeout) when not given.
+
+        `database` makes the vulnerability check use a downloaded OSV
+        database instead of OSV.dev (see `DatabaseOptions`).
         """
+        if database is not None and database.offline and not check_security:
+            msg = "offline mode only checks vulnerabilities, check_security is off"
+            raise ValueError(msg)
         self.requirements_path = requirements_path
         self.check_security = check_security
         self.check_transitive = check_transitive
@@ -507,6 +532,20 @@ class Analyzer:
         )
         self.extras = extras or []
         self.network = network or NetworkOptions()
+        self.database = database
+        self.offline = database is not None and database.offline
+
+    async def _local_lookup(self, checkable: list[Dependency]) -> VulnerabilityLookup:
+        if self.database is None:  # pragma: no cover
+            raise AssertionError  # unreachable: callers check `database`
+        # Reading and parsing the archive is blocking work of a few seconds.
+        loaded: OsvDatabase = await asyncio.to_thread(
+            load_database,
+            self.database.path,
+            [dep.name for dep in checkable],
+        )
+        loaded.check_age(self.database.max_age)
+        return loaded.lookup(checkable)
 
     def _load_constraints(self) -> dict[str, SpecifierSet]:
         # No implicit sibling-file discovery (no scanning the directory for
@@ -526,23 +565,13 @@ class Analyzer:
             return {}
         return parse_constraints(path)
 
-    async def analyze(self) -> AnalysisResult:
-        """Parse the requirements file and check it against PyPI and OSV.dev."""
-        dependencies: list[Dependency] = parse_dependencies(self.requirements_path)
-        group_specifiers: dict[str, SpecifierSet] = {}
-        if self.extras:
-            grouped = {"dependencies": dependencies}
-            for extra_name in self.extras:
-                grouped[extra_name] = parse_pyproject_extra(
-                    self.requirements_path,
-                    extra_name,
-                )
-            dependencies, group_specifiers = _merge_grouped_dependencies(grouped)
-
-        constraints = self._load_constraints()
-        checkable = [
-            dep for dep in dependencies if dep.update_level != UpdateLevel.UNSUPPORTED
-        ]
+    async def _fetch(
+        self,
+        checkable: list[Dependency],
+    ) -> tuple[list[PackageInfo], VulnerabilityLookup]:
+        """Ask the index for package data and the vulnerability source for advisories."""
+        if self.offline:
+            return [], await self._local_lookup(checkable)
 
         # Two separate clients, not one shared: `client_cert` (like pip's
         # own --client-cert, for a private index requiring mTLS) belongs
@@ -573,16 +602,40 @@ class Analyzer:
                     for dep in checkable
                 ),
             )
-            security_coro = (
-                check_vulnerabilities(
-                    osv_client,
-                    checkable,
-                    timeout=self.network.timeout,
-                )
-                if self.check_security
-                else _empty_lookup()
-            )
+            security_coro = self._security(osv_client, checkable)
             package_infos, lookup = await asyncio.gather(pypi_coro, security_coro)
+            return package_infos, lookup
+
+    def _security(
+        self,
+        client: httpx.AsyncClient,
+        checkable: list[Dependency],
+    ) -> Coroutine[Any, Any, VulnerabilityLookup]:
+        if not self.check_security:
+            return _empty_lookup()
+        if self.database is not None:
+            return self._local_lookup(checkable)
+        return check_vulnerabilities(client, checkable, timeout=self.network.timeout)
+
+    async def analyze(self) -> AnalysisResult:
+        """Parse the requirements file and check it against PyPI and OSV.dev."""
+        dependencies: list[Dependency] = parse_dependencies(self.requirements_path)
+        group_specifiers: dict[str, SpecifierSet] = {}
+        if self.extras:
+            grouped = {"dependencies": dependencies}
+            for extra_name in self.extras:
+                grouped[extra_name] = parse_pyproject_extra(
+                    self.requirements_path,
+                    extra_name,
+                )
+            dependencies, group_specifiers = _merge_grouped_dependencies(grouped)
+
+        constraints = self._load_constraints()
+        checkable = [
+            dep for dep in dependencies if dep.update_level != UpdateLevel.UNSUPPORTED
+        ]
+
+        package_infos, lookup = await self._fetch(checkable)
 
         info_by_name = {info.name: info for info in package_infos}
         for dep in checkable:
@@ -595,6 +648,8 @@ class Analyzer:
                     group_specifiers,
                     self.target_python,
                 )
+            elif self.offline:
+                dep.update_level = UpdateLevel.NOT_CHECKED
             dep.vulnerabilities = lookup.vulnerabilities.get(dep.name, [])
             _summarize_vulnerabilities(dep)
         if self.check_security:
@@ -621,13 +676,18 @@ class Analyzer:
                 info_by_name,
                 self.target_python,
             )
-            if self.check_transitive and not is_pyproject_toml(self.requirements_path)
+            if self.check_transitive
+            and not self.offline
+            and not is_pyproject_toml(self.requirements_path)
             else []
         )
 
         return AnalysisResult(
             dependencies=dependencies,
             missing_transitive_dependencies=missing_transitive,
+            vulnerability_source=(
+                (lookup.source or "OSV.dev") if self.check_security else None
+            ),
         )
 
     def analyze_sync(self) -> AnalysisResult:

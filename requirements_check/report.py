@@ -21,6 +21,7 @@ _LEVEL_STYLE = {
     UpdateLevel.UNPINNED: "magenta",
     UpdateLevel.UNSUPPORTED: "dim",
     UpdateLevel.NOT_FOUND: "red",
+    UpdateLevel.NOT_CHECKED: "dim",
 }
 
 # Only exceptional states get a Note; NONE/PATCH/MINOR/MAJOR are already
@@ -29,6 +30,7 @@ _NOTE_LABEL = {
     UpdateLevel.UNPINNED: "unpinned",
     UpdateLevel.UNSUPPORTED: "unsupported",
     UpdateLevel.NOT_FOUND: "not found",
+    UpdateLevel.NOT_CHECKED: "updates not checked (offline)",
 }
 
 _FIX_LABEL = {
@@ -105,7 +107,12 @@ def _build_source_cell(dep: Dependency) -> str:
 def render_table(result: AnalysisResult, console: Console | None = None) -> None:
     """Print `result` as a Rich table."""
     console = console or Console()
-    table = Table(title="requirements-check", show_lines=True)
+    caption = (
+        f"Vulnerability data: {result.vulnerability_source}"
+        if result.vulnerability_source
+        else None
+    )
+    table = Table(title="requirements-check", caption=caption, show_lines=True)
     table.add_column("Package")
     table.add_column("Pinned")
     table.add_column("Patch")

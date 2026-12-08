@@ -18,8 +18,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version, a pinned version the index has no release for, a package PyPI does
   not know, an OSV.dev request that failed, or an unsupported requirement.
 
+- **Offline vulnerability check** with a downloaded OSV database:
+  `--osv-db PATH` (the PyPI `all.zip` or a directory of records),
+  `--osv-db-update` / `--osv-db-url` to download it (conditionally, replaced
+  only by a valid archive, from OSV's bucket or a mirror such as an Artifactory
+  generic remote repository), `--osv-db-max-age` (default 7 days, measured by
+  the records' own `modified` dates) so a stale database is refused, and
+  `--offline` for no network request at all. The report names its data source
+  (`vulnerability_source`). See "Offline use" in the README.
+
 ### Fixed
 
+- **The fix for a vulnerability is the end of the interval that contains the
+  pinned version.** One OSV range can hold several `introduced`/`fixed` pairs
+  (Django: 1.11, 2.2, 3.0 in one range); the last pair was used for every
+  version, so a pin in an earlier interval had no fixed version.
+- **Withdrawn advisories are no longer reported.** OSV.dev's query API still
+  returns them.
+- **A shared advisory gets the right fix for each dependency.** When two
+  dependencies were affected by the same advisory, both got the fix computed
+  for one of them.
 - **A pinned version the index does not know is reported** (`not found`,
   `version X not found on PyPI`) instead of showing up as an ordinary row of
   dashes, which looked exactly like "checked, no vulnerabilities". Yanked and

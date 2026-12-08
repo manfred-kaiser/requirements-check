@@ -75,6 +75,11 @@ requirements-check [FILE] [OPTIONS]
 | `--extra NAME`                | Also check a `[project.optional-dependencies]` extra from a `pyproject.toml` `FILE` (repeatable) |
 | `--fail-on-vulnerability`     | Exit with status 1 if a known vulnerability is found (for CI)                         |
 | `--fail-on-unchecked`         | Exit with status 3 if a dependency could not be checked for vulnerabilities (no pinned version, a version the index does not know, a failed OSV.dev lookup, an unsupported requirement). With `--fail-on-vulnerability` too, a known vulnerability exits with 1 first. Cannot be combined with `--no-security` |
+| `--osv-db PATH`               | Check vulnerabilities against a downloaded OSV database (the PyPI `all.zip`, or a directory of extracted `*.json` records) instead of querying OSV.dev — see [Offline use](#offline-use) |
+| `--osv-db-update`             | Download or refresh the `--osv-db` archive first (conditional request; a failed update keeps the existing file) |
+| `--osv-db-url URL`            | Where `--osv-db-update` downloads from, e.g. an Artifactory remote repository for the OSV bucket; embedded `user:pass@` is sent as Basic Auth |
+| `--osv-db-max-age DAYS`       | Refuse a database whose newest record is older than this (default: 7; `0` turns the check off) |
+| `--offline`                   | Make no network request at all: needs `--osv-db`, checks vulnerabilities only (no update information, no transitive check) |
 | `--python-version VERSION`    | Target Python version (e.g. `3.11`) for `requires-python` compatibility filtering; defaults to the running interpreter |
 | `--index-url URL`             | Query a different PyPI JSON API-compatible index instead of `pypi.org` (e.g. an internal mirror) — like pip's own `--index-url`, but the target must serve the *JSON* API (`/pypi/{name}/json`), not just the Simple Repository API `pip install` needs. Embedded `user:pass@` credentials are sent as Basic Auth |
 | `--proxy URL`                 | HTTP(S) proxy for PyPI/OSV requests (overrides `HTTP_PROXY`/`HTTPS_PROXY` env vars)   |
@@ -398,6 +403,54 @@ Note: capped by constraint <2.0 (max: 1.1.4)
 
 All example files in this repo follow that pattern: [`examples/requirements.in`](examples/requirements.in) has 3 range-constrained direct dependencies (`flask<2.0`, `requests<2.26`, `aiohttp<3.10`), and [`examples/requirements.txt`](examples/requirements.txt) is its `pip-compile` output — 18 packages, direct and transitive. The constraints deliberately cap old, vulnerable versions so the example actually has outdated packages, known vulnerabilities, and constraint-capped updates to show off — they're not a recommendation to use these versions or ranges.
 
+## Offline use
+
+OSV.dev publishes every PyPI advisory as one archive,
+`https://storage.googleapis.com/osv-vulnerabilities/PyPI/all.zip` (about 40 MB,
+updated continuously). With a copy of it the vulnerability check needs no
+connection to OSV.dev:
+
+```sh
+# Download or refresh the archive (conditional: nothing is transferred if it is current)
+requirements-check requirements.txt --osv-db ~/osv/PyPI-all.zip --osv-db-update
+
+# Check against it; the index is still queried for update information
+requirements-check requirements.txt --osv-db ~/osv/PyPI-all.zip
+
+# No network at all (an air-gapped machine with a copied archive)
+requirements-check requirements.txt --osv-db ~/osv/PyPI-all.zip --offline
+```
+
+Whether a version is affected is decided locally, following the OSV schema
+(`versions` lists and `introduced`/`fixed`/`last_affected` ranges). The result
+was compared with the answers of the OSV.dev API for about 25,000 package
+versions chosen at the edges of the advisories' ranges: no advisory was found
+on only one side, apart from withdrawn records (which the API still returns
+and this tool drops) and a few records for packages with non-PEP 440 version
+strings (see below).
+
+- **Freshness.** A stale database reports vulnerable versions as clean, so the
+  database is refused if its newest record is older than `--osv-db-max-age`
+  days. The age comes from the `modified` timestamps inside the records, not
+  from the file's date, so copying the file cannot make it look newer. The
+  report names the source (`vulnerability_source` in JSON, a caption under the
+  table).
+- **Records that cannot be evaluated** (a range with a version that is not a
+  PEP 440 version, such as `7.2.0-12.1`) are not silently treated as "not
+  affected": the dependency shows `not checked (<record> cannot be evaluated …)`
+  and `--fail-on-unchecked` fails on it.
+- **`--offline`** leaves out everything that needs the index: latest versions,
+  licenses, the check for pins the index does not know, and the transitive
+  check. Dependencies show `updates not checked (offline)`.
+- **Behind Artifactory.** A *generic* remote repository for
+  `https://storage.googleapis.com/osv-vulnerabilities/` caches the archive
+  inside your network; point `--osv-db-url` at it. Artifactory's PyPI remote
+  repository serves the Simple API for `pip`; whether it also answers the JSON
+  API this tool needs for `--index-url` (`…/api/pypi/<repo>/pypi/<name>/json`)
+  depends on its version and configuration, so test it with `curl` first.
+  Querying `api.osv.dev` itself cannot be mirrored this way (its batch query is
+  a POST).
+
 ## Network access
 
 `requirements-check` only talks to two hosts, both read-only (`GET`/`POST`):
@@ -407,6 +460,7 @@ All example files in this repo follow that pattern: [`examples/requirements.in`]
 | `pypi.org` (or `--index-url`) | `GET /pypi/{package}/json`                                          | Version list per dependency                                |
 | `pypi.org` (or `--index-url`) | `GET /pypi/{package}/{pinned_version}/json`                          | License and declared dependencies for the *pinned* version (only when a version is pinned — see below) |
 | `api.osv.dev`         | `POST /v1/querybatch`, `GET /v1/vulns/{id}`                                 | Vulnerability lookup and details                            |
+| `storage.googleapis.com` (or `--osv-db-url`) | `GET /osv-vulnerabilities/PyPI/all.zip`                     | Only with `--osv-db-update`: the OSV database for the [offline check](#offline-use), instead of `api.osv.dev` |
 
 Two GET requests per pinned dependency to the index (not one): its unversioned endpoint always reflects the *latest* release, so a second, version-specific request is needed to get accurate license and dependency metadata for what's actually pinned — otherwise an old pin could be reported against its latest release's metadata. Both the `license` field and the transitive-dependency check are read from that same second request, so `--no-transitive-check` skips the *comparison*, not the request itself. All requests run concurrently and are batched where the API allows it (OSV.dev). Use `--no-security` to skip `api.osv.dev` entirely. Use `--proxy`/`--ca-bundle`/`--client-cert`/`--timeout` (or the standard `HTTP_PROXY`/`HTTPS_PROXY`/`SSL_CERT_FILE` env vars) to control the index/OSV.dev connections — see the [CLI](#cli) table above; `--client-cert` and credentials embedded in `--index-url` (`https://user:pass@host/...`, sent as Basic Auth) go *only* to the index, never to OSV.dev.
 

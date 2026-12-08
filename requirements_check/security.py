@@ -7,9 +7,10 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 from .models import Dependency, UpdateLevel, Vulnerability
+from .osv_match import evaluate
 from .pypi import DEFAULT_TIMEOUT
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
@@ -23,60 +24,19 @@ class VulnerabilityLookup:
 
     `vulnerabilities` maps a dependency name to what was found for it. A name
     in `failures` could not be answered at all (with the reason); its empty
-    entry elsewhere must not be read as "clean".
+    entry elsewhere must not be read as "clean". `source` says where the data
+    came from, when that is not OSV.dev itself.
     """
 
     vulnerabilities: dict[str, list[Vulnerability]] = field(default_factory=dict)
     failures: dict[str, str] = field(default_factory=dict)
+    source: str | None = None
 
 
 def _describe_failure(exc: httpx.HTTPError) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         return f"OSV.dev returned HTTP {exc.response.status_code}"
     return "OSV.dev request failed"
-
-
-def _event_bounds(
-    events: list[dict[str, Any]],
-) -> tuple[Version | None, Version | None]:
-    introduced: Version | None = None
-    fixed: Version | None = None
-    for event in events:
-        try:
-            if "introduced" in event and event["introduced"] != "0":
-                introduced = Version(event["introduced"])
-            elif "fixed" in event:
-                fixed = Version(event["fixed"])
-        except InvalidVersion:
-            continue
-    return introduced, fixed
-
-
-def _fixed_version_in_range(
-    version_range: dict[str, Any],
-    pinned: Version,
-) -> str | None:
-    if version_range.get("type") != "ECOSYSTEM":
-        return None
-
-    introduced, fixed = _event_bounds(version_range.get("events", []))
-    if introduced is not None and pinned < introduced:
-        return None
-    if fixed is not None and pinned >= fixed:
-        return None
-    return str(fixed) if fixed is not None else None
-
-
-def _fixed_version_for(data: dict[str, Any], pinned: Version) -> str | None:
-    """Find the 'fixed' version of the affected range that actually covers `pinned`."""
-    for affected in data.get("affected", []):
-        if affected.get("package", {}).get("ecosystem") != "PyPI":
-            continue
-        for version_range in affected.get("ranges", []):
-            fixed_version = _fixed_version_in_range(version_range, pinned)
-            if fixed_version is not None:
-                return fixed_version
-    return None
 
 
 def _fix_level_for(pinned: Version, fixed_version: str | None) -> UpdateLevel | None:
@@ -96,7 +56,7 @@ def _find_root(parent: dict[str, str], node: str) -> str:
     return node
 
 
-def _dedupe_by_alias(vulns: list[Vulnerability]) -> list[Vulnerability]:
+def merge_aliased(vulns: list[Vulnerability]) -> list[Vulnerability]:
     """Merge records that alias each other.
 
     OSV lists the same advisory under multiple IDs, e.g. a GHSA-* and a
@@ -123,35 +83,74 @@ def _dedupe_by_alias(vulns: list[Vulnerability]) -> list[Vulnerability]:
     return deduped
 
 
-async def _fetch_vuln_detail(
-    client: httpx.AsyncClient,
-    vuln_id: str,
+def vulnerability_from_record(
+    data: dict[str, Any],
+    name: str,
     pinned: Version,
-    *,
-    timeout: float,
 ) -> Vulnerability | None:
-    try:
-        response = await client.get(OSV_VULN_URL.format(id=vuln_id), timeout=timeout)
-        response.raise_for_status()
-    except httpx.HTTPError:
+    """Build a `Vulnerability` from an OSV record, as it applies to `name==pinned`.
+
+    Returns None for a withdrawn record: its advisory was retracted. (OSV.dev's
+    query API still returns such records, so this must be checked here.)
+    """
+    if data.get("withdrawn"):
         return None
 
-    data = response.json()
     severity = None
     severities = data.get("severity") or []
     if severities:
         severity = severities[0].get("score")
 
-    fixed_version = _fixed_version_for(data, pinned)
-
+    fixed_version = evaluate(data, name, pinned).fixed_version
     return Vulnerability(
-        id=data.get("id", vuln_id),
+        id=data["id"],
         summary=(data.get("summary") or data.get("details") or "")[:200],
         severity=severity,
         aliases=data.get("aliases", []),
         fixed_version=fixed_version,
         fix_level=_fix_level_for(pinned, fixed_version),
     )
+
+
+async def _fetch_record(
+    client: httpx.AsyncClient,
+    vuln_id: str,
+    *,
+    timeout: float,
+) -> dict[str, Any] | None:
+    try:
+        response = await client.get(OSV_VULN_URL.format(id=vuln_id), timeout=timeout)
+        response.raise_for_status()
+    except httpx.HTTPError:
+        return None
+    record: dict[str, Any] = response.json()
+    record.setdefault("id", vuln_id)
+    return record
+
+
+def _vulnerabilities_for(
+    dep: Dependency,
+    ids: list[str],
+    records: dict[str, dict[str, Any] | None],
+) -> list[Vulnerability]:
+    if dep.pinned_version is None:  # pragma: no cover
+        return []  # unreachable: only dependencies with a pinned version are queried
+    pinned = Version(dep.pinned_version)
+    found: list[Vulnerability] = []
+    for vuln_id in ids:
+        record = records[vuln_id]
+        if record is None:
+            # The batch answer already says the pinned version is affected by
+            # this ID; a detail request that fails must not turn that into
+            # "clean". The advisory stays, only its description is missing.
+            found.append(
+                Vulnerability(id=vuln_id, summary=DETAILS_UNAVAILABLE, severity=None),
+            )
+            continue
+        vulnerability = vulnerability_from_record(record, dep.name, pinned)
+        if vulnerability is not None:
+            found.append(vulnerability)
+    return merge_aliased(found)
 
 
 async def check_vulnerabilities(
@@ -187,45 +186,22 @@ async def check_vulnerabilities(
     results = response.json().get("results", [])
 
     per_dep_ids: dict[str, list[str]] = {}
-    id_to_pinned: dict[str, Version] = {}
     for dep, result in zip(eligible, results, strict=True):
-        if dep.pinned_version is None:  # pragma: no cover
-            continue  # unreachable: `eligible` above already filters for this
         ids = [vuln["id"] for vuln in result.get("vulns", [])]
-        if not ids:
-            continue
-        per_dep_ids[dep.name] = ids
-        pinned = Version(dep.pinned_version)
-        for vuln_id in ids:
-            id_to_pinned[vuln_id] = pinned
+        if ids:
+            per_dep_ids[dep.name] = ids
 
-    if not id_to_pinned:
-        return VulnerabilityLookup()
-
-    details = await asyncio.gather(
-        *(
-            _fetch_vuln_detail(client, vuln_id, pinned, timeout=timeout)
-            for vuln_id, pinned in id_to_pinned.items()
-        ),
+    unique_ids = sorted({vuln_id for ids in per_dep_ids.values() for vuln_id in ids})
+    fetched = await asyncio.gather(
+        *(_fetch_record(client, vuln_id, timeout=timeout) for vuln_id in unique_ids),
     )
-    detail_map = {detail.id: detail for detail in details if detail is not None}
+    records = dict(zip(unique_ids, fetched, strict=True))
 
-    # The batch answer already says the pinned version is affected by each of
-    # these IDs; a detail request that fails must not turn that into "clean".
-    # The advisory stays in the result, only its description is missing.
+    by_name = {dep.name: dep for dep in eligible}
+    found = {
+        name: _vulnerabilities_for(by_name[name], ids, records)
+        for name, ids in per_dep_ids.items()
+    }
     return VulnerabilityLookup(
-        vulnerabilities={
-            name: _dedupe_by_alias(
-                [
-                    detail_map.get(vuln_id)
-                    or Vulnerability(
-                        id=vuln_id,
-                        summary=DETAILS_UNAVAILABLE,
-                        severity=None,
-                    )
-                    for vuln_id in ids
-                ],
-            )
-            for name, ids in per_dep_ids.items()
-        },
+        vulnerabilities={name: vulns for name, vulns in found.items() if vulns},
     )
