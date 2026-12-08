@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Python 3.15 is tested in CI and listed as supported.
 - **`--fail-on-unchecked`** (and the `fail-on-unchecked` action input) exits with
   status 3 when a dependency could not be checked for vulnerabilities, so a CI
   gate no longer turns green on a check that did not happen. It cannot be
