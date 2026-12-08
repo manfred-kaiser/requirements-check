@@ -13,9 +13,11 @@ from requirements_check.analyzer import (
     _best_suggestions,
     _declared_runtime_dependencies,
     _is_compatible,
+    _is_unknown_version,
     _marker_applies,
 )
 from requirements_check.models import UpdateLevel
+from requirements_check.pypi import PackageInfo
 
 
 def _write(tmp_path, content):
@@ -128,6 +130,7 @@ async def test_analyze_marks_missing_package_as_not_found(tmp_path, httpx_mock):
 
     assert dep.update_level == UpdateLevel.NOT_FOUND
     assert dep.error is not None
+    assert dep.unchecked_reason == "Package not found on PyPI"
 
 
 async def test_analyze_skips_security_check_when_disabled(tmp_path, httpx_mock):
@@ -141,6 +144,9 @@ async def test_analyze_skips_security_check_when_disabled(tmp_path, httpx_mock):
 
     assert result.dependencies[0].update_level == UpdateLevel.NONE
     assert result.dependencies[0].vulnerabilities == []
+    # no check was asked for, so nothing was "left unchecked"
+    assert result.dependencies[0].unchecked_reason is None
+    assert not result.has_unchecked
 
 
 async def test_analyze_leaves_unsupported_requirements_unchecked(tmp_path, httpx_mock):
@@ -149,6 +155,7 @@ async def test_analyze_leaves_unsupported_requirements_unchecked(tmp_path, httpx
     result = await Analyzer(path).analyze()
 
     assert result.dependencies[0].update_level == UpdateLevel.UNSUPPORTED
+    assert result.dependencies[0].unchecked_reason == "unsupported requirement"
 
 
 async def test_analyze_skips_incompatible_python_versions(tmp_path, httpx_mock):
@@ -961,3 +968,126 @@ async def test_analyze_uses_a_custom_timeout(tmp_path, httpx_mock):
     result = await Analyzer(path, network=NetworkOptions(timeout=42.0)).analyze()
 
     assert result.dependencies[0].error is None
+
+
+async def test_analyze_flags_a_pinned_version_the_index_does_not_know(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==99.0.0\n")
+
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": _releases("1.0.0", "1.1.0")},
+        pinned_version="99.0.0",
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+
+    result = await Analyzer(path).analyze()
+    dep = result.dependencies[0]
+
+    assert dep.update_level == UpdateLevel.NOT_FOUND
+    assert dep.error == "version 99.0.0 not found on PyPI"
+    assert dep.unchecked_reason == "version 99.0.0 not found on PyPI"
+    assert result.has_unchecked
+
+
+async def test_analyze_accepts_pinned_yanked_and_prerelease_versions(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.1\nbar==2.0.0rc1\n")
+
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {
+            "releases": {
+                "1.0.0": [{"yanked": False, "requires_python": None}],
+                "1.0.1": [{"yanked": True, "requires_python": None}],
+            },
+        },
+        pinned_version="1.0.1",
+    )
+    _mock_pypi(
+        httpx_mock,
+        "bar",
+        {"releases": {"2.0.0rc1": [{"yanked": False, "requires_python": None}]}},
+        pinned_version="2.0.0rc1",
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}, {"vulns": []}]},
+    )
+
+    result = await Analyzer(path).analyze()
+
+    assert [dep.unchecked_reason for dep in result.dependencies] == [None, None]
+    assert not any(
+        dep.update_level == UpdateLevel.NOT_FOUND for dep in result.dependencies
+    )
+
+
+async def test_analyze_marks_an_unpinned_requirement_as_unchecked(tmp_path, httpx_mock):
+    path = _write(tmp_path, "foo\n")
+
+    httpx_mock.add_response(
+        url="https://pypi.org/pypi/foo/json",
+        json={"releases": _releases("1.0.0")},
+    )
+
+    result = await Analyzer(path).analyze()
+
+    assert result.dependencies[0].unchecked_reason == "no pinned version"
+
+
+async def test_analyze_marks_dependencies_unchecked_when_osv_fails(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": _releases("1.0.0")},
+        pinned_version="1.0.0",
+    )
+    httpx_mock.add_response(url="https://api.osv.dev/v1/querybatch", status_code=503)
+
+    result = await Analyzer(path).analyze()
+    dep = result.dependencies[0]
+
+    assert dep.vulnerabilities == []
+    assert dep.unchecked_reason == "OSV.dev returned HTTP 503"
+
+
+async def test_analyze_leaves_a_checked_dependency_without_unchecked_reason(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": _releases("1.0.0")},
+        pinned_version="1.0.0",
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+
+    result = await Analyzer(path).analyze()
+
+    assert result.dependencies[0].unchecked_reason is None
+    assert not result.has_unchecked
+
+
+def test_is_unknown_version_cannot_judge_an_unparsable_pin():
+    assert _is_unknown_version("not-a-version", PackageInfo(name="foo")) is False

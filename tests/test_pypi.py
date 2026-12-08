@@ -27,6 +27,14 @@ async def test_fetch_versions_skips_yanked_and_prerelease_releases(httpx_mock):
     assert [str(release.version) for release in info.releases] == ["1.0.0"]
     assert info.license == "MIT"
     assert info.error is None
+    # a yanked or pre-release version still exists, so pinning one is legitimate;
+    # a release without any file, or an unparsable version string, does not count
+    assert {str(version) for version in info.known_versions} == {
+        "1.0.0",
+        "1.0.1",
+        "2.0.0rc1",
+        "2.0.0.dev0",
+    }
 
 
 async def test_fetch_versions_reports_404_as_not_found(httpx_mock):

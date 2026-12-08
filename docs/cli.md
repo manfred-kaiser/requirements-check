@@ -20,6 +20,9 @@ requirements-check [FILE] [OPTIONS]
 `--fail-on-vulnerability`
 : Exit with status code `1` if any known vulnerability was found. Intended for CI pipelines.
 
+`--fail-on-unchecked`
+: Exit with status code `3` if any dependency could not be checked for vulnerabilities: no pinned version, a version the index does not know, a failed OSV.dev lookup, or an unsupported requirement. With `--fail-on-vulnerability` too, a known vulnerability exits with `1` first. Cannot be combined with `--no-security`.
+
 `--python-version VERSION`
 : Target Python version (e.g. `3.11`) used to filter out suggested versions whose `requires-python` is incompatible. Defaults to the running interpreter's version.
 

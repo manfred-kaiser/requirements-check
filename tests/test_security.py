@@ -6,6 +6,8 @@ from packaging.version import Version
 from requirements_check.models import UpdateLevel, Vulnerability
 from requirements_check.parser import parse_requirements
 from requirements_check.security import (
+    DETAILS_UNAVAILABLE,
+    VulnerabilityLookup,
     _dedupe_by_alias,
     _event_bounds,
     _fix_level_for,
@@ -82,16 +84,17 @@ async def test_check_vulnerabilities_deduplicates_aliased_osv_results(
     async with httpx.AsyncClient() as client:
         result = await check_vulnerabilities(client, dependencies)
 
-    assert len(result["foo"]) == 1
-    assert result["foo"][0].id == "GHSA-x"
-    assert result["foo"][0].fix_level is None
+    assert len(result.vulnerabilities["foo"]) == 1
+    assert result.vulnerabilities["foo"][0].id == "GHSA-x"
+    assert result.vulnerabilities["foo"][0].fix_level is None
+    assert result.failures == {}
 
 
-async def test_check_vulnerabilities_returns_empty_when_batch_request_fails(
+async def test_check_vulnerabilities_reports_every_dependency_when_batch_request_fails(
     tmp_path,
     httpx_mock,
 ):
-    path = _write(tmp_path, "foo==1.0.0\n")
+    path = _write(tmp_path, "foo==1.0.0\nbar==2.0.0\n")
     dependencies = parse_requirements(path)
 
     httpx_mock.add_response(url="https://api.osv.dev/v1/querybatch", status_code=500)
@@ -99,10 +102,41 @@ async def test_check_vulnerabilities_returns_empty_when_batch_request_fails(
     async with httpx.AsyncClient() as client:
         result = await check_vulnerabilities(client, dependencies)
 
-    assert result == {}
+    assert result.vulnerabilities == {}
+    assert result.failures == {
+        "foo": "OSV.dev returned HTTP 500",
+        "bar": "OSV.dev returned HTTP 500",
+    }
 
 
-async def test_check_vulnerabilities_skips_a_detail_that_fails_to_fetch(
+async def test_check_vulnerabilities_reports_an_unreachable_service(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    dependencies = parse_requirements(path)
+
+    httpx_mock.add_exception(httpx.ConnectError("boom"))
+
+    async with httpx.AsyncClient() as client:
+        result = await check_vulnerabilities(client, dependencies)
+
+    assert result.failures == {"foo": "OSV.dev request failed"}
+
+
+async def test_check_vulnerabilities_returns_nothing_without_pinned_dependencies(
+    tmp_path,
+):
+    path = _write(tmp_path, "foo\n")
+    dependencies = parse_requirements(path)
+
+    async with httpx.AsyncClient() as client:
+        result = await check_vulnerabilities(client, dependencies)
+
+    assert result == VulnerabilityLookup()
+
+
+async def test_check_vulnerabilities_keeps_an_advisory_whose_detail_fails_to_fetch(
     tmp_path,
     httpx_mock,
 ):
@@ -118,7 +152,10 @@ async def test_check_vulnerabilities_skips_a_detail_that_fails_to_fetch(
     async with httpx.AsyncClient() as client:
         result = await check_vulnerabilities(client, dependencies)
 
-    assert result == {"foo": []}
+    assert result.failures == {}
+    assert [(v.id, v.summary) for v in result.vulnerabilities["foo"]] == [
+        ("GHSA-x", DETAILS_UNAVAILABLE),
+    ]
 
 
 def test_event_bounds_records_a_real_introduced_version():

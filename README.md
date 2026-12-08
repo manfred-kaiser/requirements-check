@@ -74,6 +74,7 @@ requirements-check [FILE] [OPTIONS]
 | `--constraints PATH`          | Loose, unresolved requirements source (a pip-compile `.in` file, or a `pyproject.toml`) to cross-check suggestions against; if `FILE` is itself a `pyproject.toml`, it's automatically its own constraints source without this flag |
 | `--extra NAME`                | Also check a `[project.optional-dependencies]` extra from a `pyproject.toml` `FILE` (repeatable) |
 | `--fail-on-vulnerability`     | Exit with status 1 if a known vulnerability is found (for CI)                         |
+| `--fail-on-unchecked`         | Exit with status 3 if a dependency could not be checked for vulnerabilities (no pinned version, a version the index does not know, a failed OSV.dev lookup, an unsupported requirement). With `--fail-on-vulnerability` too, a known vulnerability exits with 1 first. Cannot be combined with `--no-security` |
 | `--python-version VERSION`    | Target Python version (e.g. `3.11`) for `requires-python` compatibility filtering; defaults to the running interpreter |
 | `--index-url URL`             | Query a different PyPI JSON API-compatible index instead of `pypi.org` (e.g. an internal mirror) — like pip's own `--index-url`, but the target must serve the *JSON* API (`/pypi/{name}/json`), not just the Simple Repository API `pip install` needs. Embedded `user:pass@` credentials are sent as Basic Auth |
 | `--proxy URL`                 | HTTP(S) proxy for PyPI/OSV requests (overrides `HTTP_PROXY`/`HTTPS_PROXY` env vars)   |
@@ -85,7 +86,7 @@ requirements-check [FILE] [OPTIONS]
 
 `--json`, `--sbom`, `--html`, and `--sarif` are mutually exclusive — pick one output format.
 
-Exit codes: `0` success, `1` vulnerabilities found (only with `--fail-on-vulnerability`), `2` usage error (e.g. file not found).
+Exit codes: `0` success, `1` vulnerabilities found (only with `--fail-on-vulnerability`), `2` usage error (e.g. file not found), `3` dependencies that could not be checked (only with `--fail-on-unchecked`).
 
 ```sh
 # JSON output for a specific file
@@ -359,6 +360,8 @@ Every dependency with a pinned version is queried against [OSV.dev](https://osv.
 For each vulnerability, the OSV record's affected-version range is used to find the lowest version that actually resolves it (`fixed_version`), which is then classified the same way as updates: does a **patch** already fix it, or is a **minor**/**major** bump required? If OSV lists no fix yet, it's flagged `no_fix`. A dependency's `vulnerability_fix_level` is the worst of all its vulnerabilities' fix levels — e.g. if one CVE is patch-fixable but another needs a major bump, the dependency shows `major`, since that's what's needed to be fully clean. This lets you tell at a glance whether you can resolve a CVE with a low-risk patch bump or are forced into a bigger jump.
 
 An unpinned dependency (an abstract `pyproject.toml` range, or a bare `requirements.txt` line without `==`) can't be checked at all — OSV needs an exact version, and there isn't one to query. The table says so explicitly (`not checked (no pinned version)`) rather than showing the same blank `-` a genuinely clean, checked dependency gets — an empty result and an unchecked one are different things, and conflating them would make the tool's "no known vulnerabilities" signal untrustworthy.
+
+The same "not checked (…)" note, and a non-empty `unchecked_reason` in the JSON output, marks every other entry whose vulnerability status is unknown rather than clean: a pinned version the index has no release for (reported as `not found`), a package PyPI does not know, an OSV.dev request that failed (the reason names the HTTP status), and an unsupported requirement. A table row of dashes therefore always means "checked, nothing found". Add `--fail-on-unchecked` to make such entries fail a CI run; a known vulnerability whose OSV.dev record could not be fetched is still reported (with `details unavailable` as its summary) instead of dropped.
 
 ### Sibling-locked dependencies
 

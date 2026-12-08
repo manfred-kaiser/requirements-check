@@ -22,6 +22,10 @@ inputs:
     description: "Fail the step if any known vulnerability is found (checked after the SARIF upload, so findings still show up in the Security tab even when this fails the job)."
     required: false
     default: "false"
+  fail-on-unchecked:
+    description: "Fail the step if any dependency could not be checked for vulnerabilities (no pinned version, a version the index does not know, a failed OSV.dev lookup, an unsupported requirement). Cannot be combined with no-security."
+    required: false
+    default: "false"
   no-security:
     description: "Skip the OSV.dev vulnerability check."
     required: false
@@ -64,7 +68,7 @@ outputs:
     description: "Path to the generated report file."
     value: ${{ steps.run.outputs.report-path }}
   exit-code:
-    description: "requirements-check's own exit code (0 success, 1 vulnerabilities found, 2 usage error)."
+    description: "requirements-check's own exit code (0 success, 1 vulnerabilities found, 2 usage error, 3 unchecked dependencies found)."
     value: ${{ steps.run.outputs.exit-code }}
 
 runs:
@@ -105,6 +109,7 @@ runs:
         [ "${{ inputs.no-security }}" = "true" ] && args+=("--no-security")
         [ "${{ inputs.no-transitive-check }}" = "true" ] && args+=("--no-transitive-check")
         [ "${{ inputs.fail-on-vulnerability }}" = "true" ] && args+=("--fail-on-vulnerability")
+        [ "${{ inputs.fail-on-unchecked }}" = "true" ] && args+=("--fail-on-unchecked")
         [ -n "${{ inputs.constraints }}" ] && args+=("--constraints" "${{ inputs.constraints }}")
         [ -n "${{ inputs.target-python-version }}" ] && args+=("--python-version" "${{ inputs.target-python-version }}")
         [ -n "${{ inputs.proxy }}" ] && args+=("--proxy" "${{ inputs.proxy }}")
@@ -133,5 +138,9 @@ runs:
         fi
         if [ "$code" = "1" ] && [ "${{ inputs.fail-on-vulnerability }}" = "true" ]; then
           echo "::error::requirements-check found known vulnerabilities (see the report/Security tab)."
+          exit 1
+        fi
+        if [ "$code" = "3" ] && [ "${{ inputs.fail-on-unchecked }}" = "true" ]; then
+          echo "::error::requirements-check could not check every dependency for vulnerabilities (see the report)."
           exit 1
         fi

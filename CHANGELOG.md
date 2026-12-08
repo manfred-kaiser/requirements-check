@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`--fail-on-unchecked`** (and the `fail-on-unchecked` action input) exits with
+  status 3 when a dependency could not be checked for vulnerabilities, so a CI
+  gate no longer turns green on a check that did not happen. It cannot be
+  combined with `--no-security`.
+- **`unchecked_reason`** in the JSON output, and `not checked (<reason>)` in
+  the table, say why a dependency's vulnerability status is unknown: no pinned
+  version, a pinned version the index has no release for, a package PyPI does
+  not know, an OSV.dev request that failed, or an unsupported requirement.
+
+### Fixed
+
+- **A pinned version the index does not know is reported** (`not found`,
+  `version X not found on PyPI`) instead of showing up as an ordinary row of
+  dashes, which looked exactly like "checked, no vulnerabilities". Yanked and
+  pre-release pins are known versions and are not flagged.
+- **An OSV.dev request that fails no longer reads as "no vulnerabilities".** A
+  failed batch request is reported per dependency, and an advisory whose detail
+  record cannot be fetched stays in the result (summary `details unavailable`)
+  instead of being dropped.
+
 ### Changed
 
 - **`--constraints` is never auto-detected** from a sibling `.in` file or a

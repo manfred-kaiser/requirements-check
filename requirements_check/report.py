@@ -126,6 +126,8 @@ def render_table(result: AnalysisResult, console: Console | None = None) -> None
             fix_style = _FIX_STYLE.get(fix_level, "red") if fix_level else "red"
             fix_label = _FIX_LABEL.get(fix_level, "unknown") if fix_level else "unknown"
             vulns = f"[red]{len(dep.vulnerabilities)} known[/red] [{fix_style}]({fix_label})[/{fix_style}]"
+        elif dep.unchecked_reason:
+            vulns = f"[dim]not checked ({dep.unchecked_reason})[/dim]"
         elif dep.pinned_version is None and not dep.error:
             # An empty vulnerabilities list here doesn't mean "checked, clean" —
             # OSV needs an exact version, so this dependency was never queried.

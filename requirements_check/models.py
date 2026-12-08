@@ -55,6 +55,10 @@ class Dependency:
     sources: list[str] = field(default_factory=list)
     source_specifiers: dict[str, str] = field(default_factory=dict)
     error: str | None = None
+    # Why the vulnerability check could not give an answer for this entry (no
+    # pinned version, version unknown to the index, a failed lookup, ...).
+    # None means "checked" -- or that the check was switched off altogether.
+    unchecked_reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable representation of this dependency."""
@@ -91,6 +95,7 @@ class Dependency:
                 else None
             ),
             "error": self.error,
+            "unchecked_reason": self.unchecked_reason,
         }
 
 
@@ -112,3 +117,8 @@ class AnalysisResult:
     def has_vulnerabilities(self) -> bool:
         """Whether any dependency has at least one known vulnerability."""
         return any(dep.vulnerabilities for dep in self.dependencies)
+
+    @property
+    def has_unchecked(self) -> bool:
+        """Whether any dependency could not be checked for vulnerabilities."""
+        return any(dep.unchecked_reason for dep in self.dependencies)

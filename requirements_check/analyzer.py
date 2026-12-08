@@ -15,7 +15,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from .models import AnalysisResult, Dependency, UpdateLevel, Vulnerability
+from .models import AnalysisResult, Dependency, UpdateLevel
 from .parser import (
     is_pyproject_toml,
     parse_constraints,
@@ -23,7 +23,7 @@ from .parser import (
     parse_pyproject_extra,
 )
 from .pypi import DEFAULT_INDEX_URL, DEFAULT_TIMEOUT, fetch_versions
-from .security import check_vulnerabilities
+from .security import VulnerabilityLookup, check_vulnerabilities
 
 if TYPE_CHECKING:
     from .pypi import PackageInfo
@@ -71,8 +71,8 @@ def _best_suggestions(
     return latest_patch, latest_minor, latest_major, level
 
 
-async def _empty_vuln_map() -> dict[str, list[Vulnerability]]:
-    return {}
+async def _empty_lookup() -> VulnerabilityLookup:
+    return VulnerabilityLookup()
 
 
 def _marker_environment(target_python: Version) -> dict[str, str]:
@@ -359,6 +359,33 @@ def _apply_group_conflict(
         )
 
 
+def _is_unknown_version(pinned_version: str, info: PackageInfo) -> bool:
+    try:
+        return Version(pinned_version) not in info.known_versions
+    except InvalidVersion:
+        return False
+
+
+def _unchecked_reason(
+    dep: Dependency,
+    failures: dict[str, str],
+) -> str | None:
+    """Why the vulnerability check could not answer for `dep`, if it could not."""
+    if dep.pinned_version is None:
+        return "no pinned version"
+    if dep.update_level == UpdateLevel.NOT_FOUND and dep.error:
+        return dep.error
+    return failures.get(dep.name)
+
+
+def _mark_unchecked(dependencies: list[Dependency], failures: dict[str, str]) -> None:
+    for dep in dependencies:
+        if dep.update_level == UpdateLevel.UNSUPPORTED:
+            dep.unchecked_reason = "unsupported requirement"
+        else:
+            dep.unchecked_reason = _unchecked_reason(dep, failures)
+
+
 def _apply_pypi_info(
     dep: Dependency,
     info: PackageInfo,
@@ -389,6 +416,9 @@ def _apply_pypi_info(
         dep.latest_minor = minor
         dep.latest_major = major
         dep.update_level = level
+        if _is_unknown_version(dep.pinned_version, info):
+            dep.error = f"version {dep.pinned_version} not found on PyPI"
+            dep.update_level = UpdateLevel.NOT_FOUND
 
 
 def _summarize_vulnerabilities(dep: Dependency) -> None:
@@ -550,9 +580,9 @@ class Analyzer:
                     timeout=self.network.timeout,
                 )
                 if self.check_security
-                else _empty_vuln_map()
+                else _empty_lookup()
             )
-            package_infos, vuln_map = await asyncio.gather(pypi_coro, security_coro)
+            package_infos, lookup = await asyncio.gather(pypi_coro, security_coro)
 
         info_by_name = {info.name: info for info in package_infos}
         for dep in checkable:
@@ -565,8 +595,10 @@ class Analyzer:
                     group_specifiers,
                     self.target_python,
                 )
-            dep.vulnerabilities = vuln_map.get(dep.name, [])
+            dep.vulnerabilities = lookup.vulnerabilities.get(dep.name, [])
             _summarize_vulnerabilities(dep)
+        if self.check_security:
+            _mark_unchecked(dependencies, lookup.failures)
 
         locks = _sibling_version_locks(checkable, info_by_name, self.target_python)
         for dep in checkable:

@@ -72,6 +72,10 @@ class PackageInfo:
     releases: list[ReleaseInfo] = field(default_factory=list)
     license: str | None = None
     requires_dist: list[str] = field(default_factory=list)
+    # Every version the index has files for -- yanked and pre-releases
+    # included, since pinning one of those is legitimate. `releases` above is
+    # only the subset worth suggesting as an update.
+    known_versions: frozenset[Version] = frozenset()
     error: str | None = None
 
 
@@ -102,6 +106,29 @@ def _extract_license(info: dict[str, Any]) -> str | None:
         if isinstance(classifier, str) and classifier.startswith("License :: "):
             return classifier.rsplit(" :: ", 1)[-1]
     return None
+
+
+def _parse_releases(
+    raw_releases: dict[str, list[dict[str, Any]]],
+) -> tuple[list[ReleaseInfo], frozenset[Version]]:
+    """Split the `releases` object into suggestable releases and every known version."""
+    releases: list[ReleaseInfo] = []
+    known_versions: set[Version] = set()
+    for version_str, files in raw_releases.items():
+        try:
+            version = Version(version_str)
+        except InvalidVersion:
+            continue
+        if files:
+            known_versions.add(version)
+        if not _is_available(files):
+            continue
+        if version.is_prerelease or version.is_devrelease:
+            continue
+        releases.append(
+            ReleaseInfo(version=version, requires_python=_requires_python(files)),
+        )
+    return releases, frozenset(known_versions)
 
 
 async def _fetch_pinned_info(
@@ -165,19 +192,7 @@ async def fetch_versions(
         )
 
     data = response.json()
-    releases: list[ReleaseInfo] = []
-    for version_str, files in data.get("releases", {}).items():
-        if not _is_available(files):
-            continue
-        try:
-            version = Version(version_str)
-        except InvalidVersion:
-            continue
-        if version.is_prerelease or version.is_devrelease:
-            continue
-        releases.append(
-            ReleaseInfo(version=version, requires_python=_requires_python(files)),
-        )
+    releases, known_versions = _parse_releases(data.get("releases", {}))
 
     info = data.get("info", {})
     if pinned_version:
@@ -196,4 +211,5 @@ async def fetch_versions(
         releases=releases,
         license=_extract_license(info),
         requires_dist=info.get("requires_dist") or [],
+        known_versions=known_versions,
     )

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 EXIT_VULNERABILITY_FOUND = 1
 EXIT_USAGE_ERROR = 2
+EXIT_UNCHECKED_FOUND = 3
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -75,6 +76,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "--fail-on-vulnerability",
         action="store_true",
         help="Exit with status 1 if any known vulnerability is found",
+    )
+    parser.add_argument(
+        "--fail-on-unchecked",
+        action="store_true",
+        help="Exit with status 3 if any dependency could not be checked for "
+        "vulnerabilities (no pinned version, a version the index does not know, "
+        "a failed OSV.dev lookup, an unsupported requirement); with "
+        "--fail-on-vulnerability too, a known vulnerability exits with 1 first",
     )
     parser.add_argument(
         "--constraints",
@@ -199,6 +208,14 @@ def main(argv: list[str] | None = None) -> None:
         )
         raise SystemExit(EXIT_USAGE_ERROR)
 
+    if args.fail_on_unchecked and args.no_security:
+        print(
+            "error: --fail-on-unchecked cannot be combined with --no-security "
+            "(no vulnerability check is made, so nothing can be left unchecked)",
+            file=sys.stderr,
+        )
+        raise SystemExit(EXIT_USAGE_ERROR)
+
     network = NetworkOptions(
         proxy=args.proxy,
         ca_bundle=args.ca_bundle,
@@ -232,6 +249,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.fail_on_vulnerability and result.has_vulnerabilities:
         raise SystemExit(EXIT_VULNERABILITY_FOUND)
+    if args.fail_on_unchecked and result.has_unchecked:
+        raise SystemExit(EXIT_UNCHECKED_FOUND)
 
 
 if __name__ == "__main__":

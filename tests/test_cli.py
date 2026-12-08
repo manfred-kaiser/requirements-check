@@ -4,7 +4,12 @@ import json
 
 import pytest
 
-from requirements_check.cli import EXIT_USAGE_ERROR, EXIT_VULNERABILITY_FOUND, main
+from requirements_check.cli import (
+    EXIT_UNCHECKED_FOUND,
+    EXIT_USAGE_ERROR,
+    EXIT_VULNERABILITY_FOUND,
+    main,
+)
 
 
 def _write(tmp_path, content):
@@ -392,3 +397,101 @@ def test_main_checks_a_named_extra_and_shows_the_source_column(
     by_name = {dep["name"]: dep for dep in data["dependencies"]}
     assert sorted(by_name["foo"]["sources"]) == ["dependencies"]
     assert sorted(by_name["bar"]["sources"]) == ["docs"]
+
+
+def test_main_exits_with_unchecked_status_for_an_unpinned_dependency(
+    tmp_path,
+    httpx_mock,
+    capsys,
+):
+    path = _write(tmp_path, "foo\n")
+    httpx_mock.add_response(
+        url="https://pypi.org/pypi/foo/json",
+        json={"releases": {"1.0.0": [{"yanked": False, "requires_python": None}]}},
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path), "--fail-on-unchecked", "--json"])
+
+    assert exc_info.value.code == EXIT_UNCHECKED_FOUND
+    dependency = json.loads(capsys.readouterr().out)["dependencies"][0]
+    assert dependency["unchecked_reason"] == "no pinned version"
+
+
+def test_main_does_not_fail_on_unchecked_unless_asked(tmp_path, httpx_mock):
+    path = _write(tmp_path, "foo\n")
+    httpx_mock.add_response(
+        url="https://pypi.org/pypi/foo/json",
+        json={"releases": {"1.0.0": [{"yanked": False, "requires_python": None}]}},
+    )
+
+    main([str(path), "--no-color"])
+
+
+def test_main_passes_fail_on_unchecked_when_everything_was_checked(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": {"1.0.0": [{"yanked": False, "requires_python": None}]}},
+        pinned_version="1.0.0",
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": []}]},
+    )
+
+    main([str(path), "--fail-on-unchecked", "--no-color"])
+
+
+def test_main_reports_a_vulnerability_before_unchecked_dependencies(
+    tmp_path,
+    httpx_mock,
+):
+    path = _write(tmp_path, "foo==1.0.0\nbar\n")
+    _mock_pypi(
+        httpx_mock,
+        "foo",
+        {"releases": {"1.0.0": [{"yanked": False, "requires_python": None}]}},
+        pinned_version="1.0.0",
+    )
+    httpx_mock.add_response(
+        url="https://pypi.org/pypi/bar/json",
+        json={"releases": {"1.0.0": [{"yanked": False, "requires_python": None}]}},
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/querybatch",
+        json={"results": [{"vulns": [{"id": "GHSA-x"}]}]},
+    )
+    httpx_mock.add_response(
+        url="https://api.osv.dev/v1/vulns/GHSA-x",
+        json={"id": "GHSA-x", "summary": "bad"},
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(
+            [
+                str(path),
+                "--fail-on-vulnerability",
+                "--fail-on-unchecked",
+                "--no-color",
+            ],
+        )
+
+    assert exc_info.value.code == EXIT_VULNERABILITY_FOUND
+
+
+def test_main_rejects_fail_on_unchecked_without_a_security_check(
+    tmp_path,
+    capsys,
+):
+    path = _write(tmp_path, "foo==1.0.0\n")
+
+    with pytest.raises(SystemExit) as exc_info:
+        main([str(path), "--fail-on-unchecked", "--no-security"])
+
+    assert exc_info.value.code == EXIT_USAGE_ERROR
+    assert "--no-security" in capsys.readouterr().err

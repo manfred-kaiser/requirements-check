@@ -372,3 +372,24 @@ def test_render_table_note_shows_constraint_cap():
 
     assert "<1.5" in output
     assert "1.2.0" in output
+
+
+def test_render_table_says_why_a_dependency_was_not_checked():
+    result = AnalysisResult(
+        dependencies=[
+            Dependency(
+                name="foo",
+                raw_line="foo==1.0.0",
+                pinned_version="1.0.0",
+                unchecked_reason="OSV.dev returned HTTP 503",
+            ),
+        ],
+    )
+    console = Console(record=True, width=200)
+
+    render_table(result, console=console)
+
+    assert "not checked (OSV.dev returned HTTP 503)" in console.export_text()
+    assert json.loads(render_json(result))["dependencies"][0]["unchecked_reason"] == (
+        "OSV.dev returned HTTP 503"
+    )

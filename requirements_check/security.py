@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
@@ -14,6 +14,26 @@ from .pypi import DEFAULT_TIMEOUT
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_VULN_URL = "https://api.osv.dev/v1/vulns/{id}"
+DETAILS_UNAVAILABLE = "details unavailable (OSV.dev request failed)"
+
+
+@dataclass
+class VulnerabilityLookup:
+    """The outcome of an OSV.dev lookup.
+
+    `vulnerabilities` maps a dependency name to what was found for it. A name
+    in `failures` could not be answered at all (with the reason); its empty
+    entry elsewhere must not be read as "clean".
+    """
+
+    vulnerabilities: dict[str, list[Vulnerability]] = field(default_factory=dict)
+    failures: dict[str, str] = field(default_factory=dict)
+
+
+def _describe_failure(exc: httpx.HTTPError) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"OSV.dev returned HTTP {exc.response.status_code}"
+    return "OSV.dev request failed"
 
 
 def _event_bounds(
@@ -139,11 +159,11 @@ async def check_vulnerabilities(
     dependencies: list[Dependency],
     *,
     timeout: float = DEFAULT_TIMEOUT,
-) -> dict[str, list[Vulnerability]]:
+) -> VulnerabilityLookup:
     """Look up known vulnerabilities for each dependency's pinned version via OSV.dev."""
     eligible = [dep for dep in dependencies if dep.pinned_version]
     if not eligible:
-        return {}
+        return VulnerabilityLookup()
 
     queries = [
         {
@@ -160,8 +180,9 @@ async def check_vulnerabilities(
             timeout=timeout,
         )
         response.raise_for_status()
-    except httpx.HTTPError:
-        return {}
+    except httpx.HTTPError as exc:
+        reason = _describe_failure(exc)
+        return VulnerabilityLookup(failures={dep.name: reason for dep in eligible})
 
     results = response.json().get("results", [])
 
@@ -179,7 +200,7 @@ async def check_vulnerabilities(
             id_to_pinned[vuln_id] = pinned
 
     if not id_to_pinned:
-        return {}
+        return VulnerabilityLookup()
 
     details = await asyncio.gather(
         *(
@@ -189,9 +210,22 @@ async def check_vulnerabilities(
     )
     detail_map = {detail.id: detail for detail in details if detail is not None}
 
-    return {
-        name: _dedupe_by_alias(
-            [detail_map[vuln_id] for vuln_id in ids if vuln_id in detail_map],
-        )
-        for name, ids in per_dep_ids.items()
-    }
+    # The batch answer already says the pinned version is affected by each of
+    # these IDs; a detail request that fails must not turn that into "clean".
+    # The advisory stays in the result, only its description is missing.
+    return VulnerabilityLookup(
+        vulnerabilities={
+            name: _dedupe_by_alias(
+                [
+                    detail_map.get(vuln_id)
+                    or Vulnerability(
+                        id=vuln_id,
+                        summary=DETAILS_UNAVAILABLE,
+                        severity=None,
+                    )
+                    for vuln_id in ids
+                ],
+            )
+            for name, ids in per_dep_ids.items()
+        },
+    )
